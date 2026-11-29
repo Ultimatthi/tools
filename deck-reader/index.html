@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deck Reader</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#cdbfa8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE: quiet, like the chess clock: one ground, one ink, one wine-red round button
+   IDEA: a card table seen from above; the read deck is laid out as a neat spread of small cards
+   PICTURE: the photo with its traced code, then the deck itself
+   COLOUR and TYPE: sand ground, dark brown ink, wine red for hearts, diamonds and the main action; system-ui
+   LAYOUT: one centred column, actions on top, deck below */
+:root{--bg:#cdbfa8;--ink:#2a211a;--soft:#6b5d4c;--line:#b1a28a;--panel:#efe7da;--wine:#8c1d32;--wine-h:#a8283f;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.wrap{max-width:820px;margin:0 auto;padding:clamp(24px,5vw,56px) 18px 56px}
+header{display:flex;align-items:center;justify-content:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:26px}
+h1{margin:0;font-size:clamp(28px,5vw,38px);font-weight:700;letter-spacing:-.03em;line-height:1}
+.acts{display:flex;gap:10px;align-items:center}
+.round{width:56px;height:56px;border-radius:50%;border:0;padding:0;display:grid;place-items:center;background:var(--wine);color:#fff;transition:background .15s;cursor:pointer}
+.round:hover{background:var(--wine-h)}
+.round:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+.ghost{height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--line);background:transparent;font-weight:600;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+.ghost{cursor:pointer;position:relative;white-space:nowrap}.sm{display:none}@media(max-width:440px){.acts{gap:6px}.acts .ghost{padding:0 12px}.lg{display:none}.sm{display:inline}}.ghost:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+.ghost:hover{border-color:var(--ink)}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.stage{position:relative;border-radius:16px;background:var(--panel);overflow:hidden;display:grid;place-items:center;min-height:220px}
+.stage canvas{display:block;width:100%;height:auto}
+.stage.over{outline:2px dashed var(--ink);outline-offset:-10px}
+.empty{color:var(--soft);text-align:center;padding:36px 20px}.empty svg{display:block;margin:0 auto 10px;opacity:.7}
+.empty p{margin:0 0 18px}.empty small{display:block;margin-top:10px;font-size:13px;opacity:.8}
+.pill{text-decoration:none;justify-content:center;display:inline-flex;align-items:center;cursor:pointer;position:relative;height:52px;padding:0 26px;border-radius:26px;border:0;background:var(--wine);color:#fff;font-weight:700;font-size:16px}.pill:hover{background:var(--wine-h)}
+.link{display:block;margin-top:14px;color:var(--ink);text-decoration:underline;cursor:pointer;font-weight:600}
+.ext{display:none;margin:14px 0 0;font-size:13px}.ext a{color:inherit}@media (pointer:coarse){.ext{display:block}}
+.cam{position:relative;width:100%;background:#000;overflow:hidden;align-self:stretch}
+.cam video{display:block;width:100%;height:auto;transform-origin:50% 50%}
+.cam canvas{position:absolute;inset:0;width:100%;height:100%}
+.hint{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:7px 14px;border-radius:18px;font-size:14px;font-weight:600;white-space:nowrap}
+.hint.ok{background:rgba(26,120,60,.85)}
+.camctl{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;gap:10px}
+.cbtn{height:44px;min-width:56px;padding:0 16px;border-radius:22px;border:0;background:rgba(0,0,0,.6);color:#fff;font-weight:700;font-size:15px}.cbtn[aria-pressed=true]{background:#fff;color:#000}
+.busy{position:absolute;inset:0;display:grid;place-items:center;background:rgba(239,231,218,.6);font-weight:600}
+.status{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin:26px 0 12px}
+.status b{font-size:22px;letter-spacing:-.02em}
+.status span{color:var(--soft);font-variant-numeric:tabular-nums}
+.status .bad{color:var(--wine)}
+.deck{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;padding:0;margin:0;list-style:none}
+@media(min-width:640px){.deck{grid-template-columns:repeat(13,minmax(0,1fr))}}
+.deck li{aspect-ratio:5/7;background:var(--panel);border-radius:7px;box-shadow:0 1px 0 var(--line);position:relative;display:grid;place-items:center;
+  font-weight:700;font-size:clamp(13px,2.4vw,17px);line-height:1;letter-spacing:-.02em;text-align:center}
+.deck li .s{display:block;font-size:1.15em;margin-top:2px}
+.deck li .n{position:absolute;top:4px;left:5px;font-size:9px;font-weight:600;color:var(--soft)}
+.deck li.r{color:var(--wine)}
+.deck li.miss{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--soft)}
+.deck li.fu{box-shadow:inset 0 0 0 2px var(--ink)}
+.deck li.j{font-size:clamp(8px,1.5vw,10px);letter-spacing:.03em}
+.sub{margin:22px 0 8px;font-size:14px;color:var(--soft);font-weight:600}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.note{color:var(--wine);font-size:14px;margin:-12px 0 14px;text-align:right}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:10px}.legend span::before{content:"";display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:no-preference){.deck li{animation:in .35s both}@keyframes in{from{opacity:0;transform:translateY(4px)}}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="acts">
+      <button class="ghost" id="sample" type="button">Example</button>
+      <button class="ghost" id="sheet" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="lg">Tracing sheet</span><span class="sm">Sheet</span></button>
+      <label class="ghost" for="file" title="Choose photo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>Photo<input id="file" type="file" accept="image/*" aria-label="Choose photo"></label>
+      <button class="round sa" id="live2" type="button" title="Live scan" aria-label="Live scan" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M8 12h8"/></svg></button>
+      <label class="round art" for="file3" title="Take photo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><input id="file3" type="file" accept="image/*" capture="environment" aria-label="Take photo"></label>
+    </div>
+  </header>
+  <p class="note" id="dlnote" hidden></p>
+  <div class="stage" id="stage">
+    <div class="empty" id="empty"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      <p>Hold the phone sideways at the marked deck edge.</p>
+      <button class="pill sa" id="live" type="button" hidden>Live scan</button>
+      <a class="pill art" id="liveLink" href="https://ultimatthi.github.io/tools/deck-reader/" target="_blank" rel="noopener">Live scan ↗</a>
+      <label class="link" for="file4">Take photo<input id="file4" type="file" accept="image/*" capture="environment" aria-label="Take photo"></label>
+      <label class="link" for="file2">or choose from gallery<input id="file2" type="file" accept="image/*" aria-label="Choose photo"></label>
+      <small>You can also drop or paste a photo here</small>
+      <p class="ext" id="ext">Nothing opens in the Claude app? <a href="https://claude.ai/artifact/2WaKaexXcds3HnBTHb5SGH" target="_blank" rel="noopener">Open in browser</a></p>
+    </div>
+    <div class="cam" id="cam" hidden>
+      <video id="vid" playsinline muted autoplay></video>
+      <canvas id="guide"></canvas>
+      <div class="hint" id="hint">Fit the deck edge in the frame</div>
+      <div class="camctl">
+        <button class="cbtn" id="zoom" type="button">1×</button>
+        <button class="cbtn" id="torch" type="button" hidden aria-pressed="false">Light</button>
+        <button class="cbtn" id="camstop" type="button">Cancel</button>
+      </div>
+    </div>
+    <canvas id="cv" hidden></canvas>
+    <div class="busy" id="busy" hidden>Reading…</div>
+  </div>
+  <div class="legend" id="legend" hidden><span style="--c:#ff3b4f">search lines</span><span style="--c:#36e07a">traced landmarks</span><span style="--c:#ffd34d">top card</span></div>
+  <section id="out" hidden aria-live="polite">
+    <div class="status"><b id="st"></b><span id="meta"></span></div>
+    <ol class="deck" id="deck"></ol>
+    <div id="missWrap" hidden><p class="sub">Not found</p><ul class="deck" id="miss"></ul></div>
+    <div class="tools" id="tools">
+      <button class="ghost" id="rev" type="button" aria-pressed="false">Bottom to top</button>
+      <button class="ghost" id="copy" type="button">Copy order</button>
+    </div>
+  </section>
+</div>
+<script>const STANDALONE=true;</script>
+<script>const DECKS=[{"id":101,"name":"mds18-54-long","type":"normal","ignored":false,"invertLuma":false,"minCardCount":35,"description":"mds18-54 codes, widened for the long edge (88 mm)","codes":[174844,87637,153084,118732,81724,103830,118579,154124,105113,173555,152835,144229,91545,192601,183397,92777,105062,108197,157391,114748,169535,108122,81859,88410,146538,174595,88485,183450,103785,91494,78028,170288,135078,92822,169664,157232,154355,108885,127759,192678,158015,135001,158144,108970,181098,146581,77875,181141,87722,114883,170447,173324,68848,144282],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",2],["S",2.5],["L",4],["S",2.5],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["S",2.5],["L",4],["S",2.5],["L",2],["S",2],["L",2]],"printableMaxWidthMM":80,"physicalCompressedStackHeight52CardsMM":15.07037037037037,"edgeMM":88.2},{"id":1,"name":"inter6","type":"normal","ignored":false,"invertLuma":false,"minCardCount":35,"description":"The original non-error correcting deck. A deck format comprised of two 6-bit values, interleaved and reversed","codes":[560,95,3590,389,1074,173,2466,2745,3024,1616,931,481,3015,3059,3328,3363,2761,866,964,825,1777,3765,341,3269,3188,2652,2493,1046,109,406,3629,3619,524,3658,304,3202,3340,1203,2580,1927,1117,2118,1772,908,2109,137,1611,2265,2548,2122,594,2592,1434,3483],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",2],["S",2],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",2],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",2],["L",2],["S",2],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":22,"name":"pal6d3t1","type":"palindrome","ignored":false,"invertLuma":false,"minCardCount":35,"description":"Palindrome 6 / d=3 / t=1","codes":[3142,3238,5397,4030,3598,5285,2386,4529,2634,2274,4889,5621,5645,2482,5981,4777,2842,5869,7175,2730,4097,8191,5189,5113,6419,6077,7511,6307,4433,7399,6667,4321,7759,1460,4681,6643,1820,7607,7003,160,7967,6891,856,7855,1028,496,6211,2044,520,7099,272,3574,1364,1708,3934,1252,64,3822,1612,952,2050,744,3350,3066],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",3],["S",1.5],["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2],["S",1.5],["L",3]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":23,"name":"ply10.6d3t1","type":"normal","ignored":false,"invertLuma":false,"minCardCount":35,"description":"Polynomial Matrix 10,6 / d=3 / t=1","codes":[67,547,326,907,219,534,319,874,151,623,402,806,238,863,478,706,423,654,80,759,58,920,118,1010,300,958,352,636,266,560,132,602,200,821,162,844,461,768,436,585,504,740,385,680,101,889,28,941,177,980,281,787,341,669,491,517,41,699,253,993,15,721,371,967],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",3],["S",1.5],["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":2,"name":"mds12-54r","type":"reversible","ignored":false,"invertLuma":false,"minCardCount":35,"description":"[FLAWED] 12 bits, 54 values, MDS 4, reversible","codes":[2491,1581,3303,910,1416,190,897,3304,219,2379,3214,3096,1746,2695,2679,1757,212,237,3876,881,3918,226,1570,1611,3198,2484,1716,2680,177,1723,1415,2338,3095,78,4017,3869,3858,791,999,2696,3883,1000,3905,792,2514,3201,1400,2525,1604,894,2349,2372,1399,3185],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",3],["S",1.5],["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2],["S",1.5],["L",3]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":3,"name":"mds12-54r-uv","type":"reversible","ignored":true,"invertLuma":true,"minCardCount":35,"description":"[FLAWED] 12 bits, 54 values, MDS 4, reversible, inverted luma for UV","codes":[2491,1581,3303,910,1416,190,897,3304,219,2379,3214,3096,1746,2695,2679,1757,212,237,3876,881,3918,226,1570,1611,3198,2484,1716,2680,177,1723,1415,2338,3095,78,4017,3869,3858,791,999,2696,3883,1000,3905,792,2514,3201,1400,2525,1604,894,2349,2372,1399,3185],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",3],["S",1.5],["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2],["S",1.5],["L",3]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":4,"name":"mds12-54","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"12 bits, 54 values, MDS 4 - BROKEN PALENDROME CODE","codes":[2491,1581,3303,910,1416,190,897,3304,219,2379,3214,3096,1746,2695,2679,1757,212,237,3876,881,3918,226,1570,1611,3198,2484,1716,2680,177,1723,1415,2338,3095,78,4017,3869,3858,791,999,2696,3883,1000,3905,792,2514,3201,1400,2525,1604,894,2349,2372,1399,3185],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",3],["S",1],["S",0.5],["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2],["S",1.5],["L",3]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":5,"name":"mds12-56","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"12 bits, 56 values, MDS 4","codes":[3438,937,2720,1337,857,195,1788,2735,1539,4044,2655,1455,101,3237,3157,106,204,3321,1632,2409,1695,2445,1548,934,1018,2614,3329,51,3162,154,60,854,3900,1440,149,3891,2418,2761,1647,1360,3318,3242,2488,1375,2454,1680,3483,2640,773,3078,1013,1779,3941,4035,2826,1478],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2","Z1","Z2"],"marks":[["L",2],["S",2],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",2],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",2],["L",2],["S",2],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":6,"name":"mds12-56b","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"12 bits, 56 values, MDS 4 (hacky adjusted)","codes":[3438,937,2720,1337,857,195,1788,2735,1539,4044,2655,1455,101,3237,3157,106,204,3321,1632,2409,1695,2445,1548,934,1018,2614,3329,51,3162,154,60,854,3900,1440,149,3891,2418,2761,1647,1360,3318,3242,2488,1375,2454,1680,3483,2640,773,3078,1013,1779,3941,4035,2826,1478],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2","Z1","Z2"],"marks":[["L",2],["S",2],["L",4],["S",2],["B",3],["B",2],["B",2.5],["B",2],["B",2.5],["B",2],["S",2],["L",2],["S",2],["B",2.5],["B",2.5],["B",2.5],["B",2],["B",3],["B",2],["S",2],["L",3],["S",2],["L",2],["S",2],["L",2]],"printableMaxWidthMM":58,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":7,"name":"mds12-104","type":"normal","ignored":true,"invertLuma":false,"minCardCount":80,"description":"12 bits, 104 values, MDS 4","codes":[678,2891,1199,3607,426,2884,572,1903,3793,2846,2855,2285,1225,1029,3518,2144,2856,3414,3630,3032,3463,1888,2941,3650,406,2038,707,421,1798,3355,1104,618,666,1119,1034,563,1994,3362,361,2091,3608,1936,304,2041,2260,2250,2232,2207,3617,1184,1180,448,716,1123,3836,613,1081,2957,1132,2101,1274,3707,2174,268,1845,1078,319,3393,358,409,1955,3497,1875,601,598,341,3549,1884,346,1964,3661,681,463,2996,3762,3716,3054,3556,1269,661,1171,2833,2119,2066,1951,752,3723,2946,767,2177,3815,3448,2547,1801],"faces":["H","He","Li","Be","B","C","N","O","F","Ne","Na","Mg","Al","Si","P","S","Cl","Ar","K","Ca","Sc","Ti","V","Cr","Mn","Fe","Co","Ni","Cu","Zn","Ga","Ge","As","Se","Br","Kr","Rb","Sr","Y","Zr","Nb","Mo","Tc","Ru","Rh","Pd","Ag","Cd","In","Sn","Sb","Te","I","Xe","Cs","Ba","La","Ce","Pr","Nd","Pm","Sm","Eu","Gd","Tb","Dy","Ho","Er","Tm","Yb","Lu","Hf","Ta","W","Re","Os","Ir","Pt","Au","Hg","Tl","Pb","Bi","Po","At","Rn","Fr","Ra","Ac","Th","Pa","U","Np","Pu","Am","Cm","Bk","Cf","Es","Fm","Md","No","Lr","Cb"],"marks":[["L",2],["S",2],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",2],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",2],["L",2],["S",2],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":8,"name":"mds15-54","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"15 bits, 54 values, MDS 6","codes":[26601,1842,22436,15405,1781,12531,15378,23170,12596,26158,22427,20944,3168,27971,27780,3480,12555,14144,23418,15262,24666,13959,1805,3027,22108,26582,3052,27835,12492,3167,1738,24989,20520,3495,24677,23365,23229,14937,15829,28028,23753,20503,23822,14950,27376,22115,377,27447,2603,15265,24994,26129,190,20975],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",2],["S",2],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",2],["L",2],["S",2],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":9,"name":"mds16-54","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"16 bits, 54 values, MDS 6","codes":[55891,2994,42950,28497,3134,21557,25180,42125,21304,52548,39401,37959,12446,65196,62748,15475,21255,24223,44691,26548,50761,24098,2957,14058,40540,51306,12633,62192,14859,12646,3573,50159,38785,15296,50578,44645,41530,22998,27872,64419,43388,26911,43174,22664,57632,40219,3530,62827,14125,25855,49796,49337,211,37749],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",2],["S",2],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",2],["L",1.5],["S",1.5],["L",1.5]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":10,"name":"mds16-56","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"16 bits, 56 values, MDS 6","codes":[51762,3904,40175,28252,3719,21256,25905,40215,22618,49319,40144,38469,14662,63334,63137,14713,21303,64972,22941,41084,25846,43734,22629,3768,12843,38786,49503,13267,63321,21232,14526,1514,43793,28580,21199,43753,41027,40232,22946,28259,64564,64523,41348,28571,41403,25801,52170,38845,1493,52213,12820,25870,43822,49304,1069,38522],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2","Z1","Z2"],"marks":[["L",1],["S",1],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",1],["L",1],["S",1],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":11,"name":"mds17-54","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"17 bits, 54 values, MDS 7","codes":[87293,40546,76669,63611,39397,52040,58981,76933,53934,86906,76546,71729,45903,96720,92081,46263,52400,54569,78564,57826,84636,53969,40477,43734,73654,87170,44334,92110,52023,44369,39322,85275,67119,46280,84707,78491,77050,54614,65411,97832,79132,66007,79203,57757,90166,73673,34692,90185,43689,58906,85348,86789,32892,71758],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",1],["S",1],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",1],["L",1],["S",1],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":12,"name":"mds18-54-old","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"18-bit MDS codes optimized to 56 values with ad cards removed to get 54 values","codes":[173813,81093,147350,117813,78794,104044,115653,153093,104803,170703,147305,134236,91747,184166,180329,91804,104083,193443,107865,154101,109225,158271,104860,80954,87465,143462,173578,88665,180374,92563,88742,78645,169279,127216,92524,158400,153866,153338,107942,117962,193372,184217,156976,126991,157135,109142,174341,143513,69616,174586,87382,115514,169408,170544],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",1],["S",1],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",1],["L",1],["S",1],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":13,"name":"mds18-54","type":"normal","ignored":false,"invertLuma":false,"minCardCount":35,"description":"18 bits, 54 values, MDS 8","codes":[174844,87637,153084,118732,81724,103830,118579,154124,105113,173555,152835,144229,91545,192601,183397,92777,105062,108197,157391,114748,169535,108122,81859,88410,146538,174595,88485,183450,103785,91494,78028,170288,135078,92822,169664,157232,154355,108885,127759,192678,158015,135001,158144,108970,181098,146581,77875,181141,87722,114883,170447,173324,68848,144282],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",1.5],["S",2],["L",3],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",3],["S",2],["L",1.5],["S",1.5],["L",1.5]],"printableMaxWidthMM":56,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":14,"name":"mds18-56","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"18 bits, 56 values, MDS 8","codes":[173813,81093,147350,117813,78794,104044,115653,153093,104803,170703,147305,134236,91747,184166,180329,91804,104083,193443,107865,154101,109225,158271,104860,80954,87465,143462,173578,88665,180374,92563,88742,78645,169279,127216,92524,158400,153866,153338,107942,117962,193372,184217,156976,126991,157135,109142,174341,143513,69616,174586,87382,115514,169408,170544,69391,134307],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2","Z1","Z2"],"marks":[["L",1],["S",1],["L",4],["S",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",2],["L",4],["S",1],["L",1],["S",1],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":15,"name":"mds19-54","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"19 bits, 54 values, MDS 8","codes":[426418,26965,344359,239347,21865,65340,239116,356884,209050,412994,338097,332914,50175,449303,438973,52239,197482,218687,371914,223951,383041,212822,26277,39333,334722,422273,42393,447512,61644,43625,15615,399572,258982,52464,399403,361188,359707,218816,245846,449512,376359,249754,382897,222716,429694,337729,4044,438850,27050,234959,402455,404248,257313,334717],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",1.5],["S",2],["L",3],["S",2],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["S",2],["L",3],["S",2],["L",1.5],["S",1.5],["L",1.5]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":16,"name":"mds20-54","type":"normal","ignored":true,"invertLuma":false,"minCardCount":35,"description":"20 bits, 54 values, MDS 8","codes":[809236,209010,631671,443654,49963,365562,435103,652997,368686,802674,630708,611231,342344,1026637,987112,348217,367853,406801,656796,421812,676049,368849,52419,234792,618332,808451,258894,1006245,355578,261286,38553,696377,592325,353261,695546,656739,653613,408070,444945,1035307,658036,445166,669256,414583,828948,618403,27033,851022,222656,434083,696518,798874,249754,613495],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",1.5],["S",2],["L",3],["S",2],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["B",1.5],["S",2],["L",3],["S",2],["L",1.5],["S",1.5],["L",1.5]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":17,"name":"mds14-52r","type":"reversible","ignored":false,"invertLuma":false,"minCardCount":35,"description":"14 bits, 52 values, MDS 4, reversible","codes":[15045,2313,10267,7755,1542,4834,7442,10468,5336,13770,10004,8823,4044,16217,4420,5159,6017,11640,6952,11998,6014,1785,3178,9293,14906,3221,16294,4637,3891,922,13071,8657,4539,12457,11197,11074,6257,7860,11655,8494,11809,6286,15360,9394,869,15615,2550,7127,13296,13621,195,8840],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS"],"marks":[["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":18,"name":"mds16-52r","type":"reversible","ignored":true,"invertLuma":false,"minCardCount":35,"description":"16 bits, 52 values, MDS 4, reversible","codes":[56801,8929,36226,32114,7890,17543,30900,45390,19336,55511,36221,34635,11758,60962,16705,19319,29309,46216,30651,48705,20145,8734,10199,34884,56606,10279,61149,17528,10456,7725,55079,33421,16830,53998,46199,45489,29314,32141,47992,33394,48007,30532,57645,35003,6939,57810,10024,30795,55256,55336,5140,34740],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS"],"marks":[["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":19,"name":"mds17-52r","type":"reversible","ignored":true,"invertLuma":false,"minCardCount":35,"description":"17 bits, 52 values, MDS 4, reversible","codes":[121576,13086,91400,65295,8925,34951,62304,91866,43626,116537,85232,72586,25919,128190,27160,39487,46469,96598,52260,103554,45019,10465,20489,73774,119887,20944,130069,33948,22070,6120,106587,71399,32385,104921,95219,93094,47284,68477,100103,71248,100846,50166,125909,79289,3873,126786,19851,57075,111108,115045,2387,72812],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS"],"marks":[["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037},{"id":20,"name":"mds18-52r","type":"reversible","ignored":true,"invertLuma":false,"minCardCount":35,"description":"18 bits, 52 values, MDS 4, reversible","codes":[249795,16754,212940,58408,10267,33457,55316,218789,36286,245964,212787,199680,29374,261135,32078,36161,45442,223846,55067,234905,45437,10468,20093,208956,249660,20098,261360,33358,29249,10219,239189,197616,32177,236137,222614,219562,48754,60199,223897,197391,234854,48781,258816,209091,7127,259071,16781,55268,239962,245811,5336,199935],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS"],"marks":[["L",2],["S",1.5],["L",4],["S",1.5],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["B",2],["S",1.5],["L",4],["S",1.5],["L",2]],"printableMaxWidthMM":55,"physicalCompressedStackHeight52CardsMM":15.07037037037037}];</script>
+<script>// Port of the Nettle Magic "Seer" scanning pipeline (search, landmark trace, mark lines, decode, resolve, merge)
+// for still photos, black ink only. Pure functions over a luma image {w,h,d:Uint8Array}.
+const Scanner = (() => {
+  const popcount = x => { let c = 0; while (x) { x &= x - 1; c++; } return c; };
+  const revBits = (x, n) => { let r = 0; for (let i = 0; i < n; i++) if (x >> i & 1) r |= 1 << (n - 1 - i); return r; };
+
+  function prepareFormat(f) {
+    if (f._ready) return f;
+    const n = f.faces.length, codes = f.codes.slice(0, n);
+    let total = 0, bits = 0;
+    const marks = f.marks.map(([t, w]) => { const m = { t, s: total, w, bit: t === 'B' ? bits++ : -1 }; total += w; return m; });
+    marks.forEach(m => { m.u0 = m.s / total; m.u1 = (m.s + m.w) / total; m.uc = (m.u0 + m.u1) / 2; m.uw = m.w / total; });
+    const rev = f.type === 'reversible';
+    const idxToCode = codes.slice(); if (rev) codes.forEach(c => idxToCode.push(revBits(c, bits)));
+    // Error-correction map: every possible value -> nearest card index (ties = unreadable), like HammingDistance.calcErrorCorrectedMaps
+    const full = 1 << bits, ec = new Int16Array(full).fill(-1), dist = new Int8Array(full).fill(127);
+    for (let i = 0; i < idxToCode.length; i++) {
+      const c = idxToCode[i];
+      for (let v = 0; v < full; v++) {
+        const d = popcount(v ^ c);
+        if (d < dist[v]) { dist[v] = d; ec[v] = i; } else if (d === dist[v] && ec[v] !== i) ec[v] = -2;
+      }
+    }
+    for (let v = 0; v < full; v++) if (ec[v] === -2) ec[v] = -1;
+    const lm = marks.filter(m => m.t === 'L'), bm = marks.filter(m => m.t === 'B');
+    const firstBit = bm[0], lastBit = bm[bm.length - 1];
+    const innerA = lm.filter(m => m.u1 <= firstBit.u0).pop(), innerB = lm.find(m => m.u0 >= lastBit.u1);
+    const refSpaces = marks.filter((m, i) => m.t === 'S' && (marks[i - 1] === innerA || marks[i + 1] === innerB || marks[i - 1]?.t === 'L' && marks[i + 1]?.t === 'B' || marks[i + 1]?.t === 'L' && marks[i - 1]?.t === 'B'));
+    Object.assign(f, { _ready: true, n, bits, marks, lm, bm, innerA, innerB, refSpaces, ec, dist, idxToCode, rev, totalMM: total,
+      palLayout: marks.every((m, i) => { const o = marks[marks.length - 1 - i]; return o.t === m.t && Math.abs(o.w - m.w) < 1e-6; }) });
+    return f;
+  }
+
+  function sample(img, x, y) {
+    const { w, h, d } = img;
+    if (x < 0 || y < 0 || x > w - 2 || y > h - 2) return 255;
+    const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, i = yi * w + xi;
+    return (d[i] * (1 - fx) + d[i + 1] * fx) * (1 - fy) + (d[i + w] * (1 - fx) + d[i + w + 1] * fx) * fy;
+  }
+
+  // Sliding min/max (monotonic deque)
+  function slide(a, r, isMin) {
+    const n = a.length, out = new Float32Array(n), q = new Int32Array(n); let h = 0, t = 0;
+    for (let i = 0; i < n + r; i++) {
+      if (i < n) { while (t > h && (isMin ? a[q[t - 1]] >= a[i] : a[q[t - 1]] <= a[i])) t--; q[t++] = i; }
+      const c = i - r; if (c < 0) continue;
+      while (q[h] < c - r) h++;
+      out[c] = a[q[h]];
+    }
+    return out;
+  }
+
+  // Try to recognise the landmark pattern on one search line profile
+  function matchLine(prof, f, minPx) {
+    const n = prof.length, r = 60;
+    const mn = slide(prof, r, true), mx = slide(prof, r, false);
+    const dark = new Uint8Array(n), pre = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) { dark[i] = mx[i] - mn[i] > 35 && prof[i] < (mx[i] + mn[i]) / 2 ? 1 : 0; pre[i + 1] = pre[i] + dark[i]; }
+    const runs = [];
+    for (let i = 0; i < n;) { if (!dark[i]) { i++; continue; } let j = i; while (j < n && dark[j]) j++; runs.push([i, j]); i = j; }
+    if (runs.length < f.lm.length || runs.length > 400) return null;
+    const frac = (a, b) => { a = Math.max(0, Math.round(a)); b = Math.min(n, Math.round(b)); return b > a ? (pre[b] - pre[a]) / (b - a) : 0; };
+    const L0 = f.lm[0], L1 = f.lm[f.lm.length - 1];
+    let best = null;
+    for (const flip of f.palLayout ? [false] : [false, true]) {
+      const first = flip ? L1 : L0, last = flip ? L0 : L1;
+      for (let i = 0; i < runs.length; i++) {
+        const [s0, e0] = runs[i], w0 = e0 - s0;
+        const Wmin = w0 / (first.uw * 1.45) - 5, Wmax = w0 / (first.uw * 0.55) + 5;
+        for (let j = i + f.lm.length - 1; j < runs.length; j++) {
+          const [s1, e1] = runs[j], span = e1 - s0;
+          if (span > Wmax) break;
+          if (span < minPx || span < Wmin) continue;
+          const W = span; // px per full code width (landmarks span 0..1)
+          if (Math.abs((e0 - s0) - first.uw * W) > Math.max(3, first.uw * W * 0.45)) continue;
+          if (Math.abs((e1 - s1) - last.uw * W) > Math.max(3, last.uw * W * 0.45)) continue;
+          const pos = u => flip ? e1 - u * W : s0 + u * W;
+          let score = 0, cnt = 0, ok = true;
+          for (const m of f.marks) {
+            if (m.t === 'B') continue;
+            const a = pos(m.u0 + m.uw * 0.2), b = pos(m.u1 - m.uw * 0.2);
+            const fr = frac(Math.min(a, b), Math.max(a, b)), v = m.t === 'L' ? fr : 1 - fr;
+            if (v < 0.7) { ok = false; break; }
+            score += v; cnt++;
+          }
+          if (!ok) continue;
+          // the outside of the code must not continue as dark ink
+          score /= cnt;
+          if (!best || score > best.score) best = { score, s: s0, W, flip, pos };
+        }
+      }
+    }
+    return best && best.score > 0.85 ? best : null;
+  }
+
+  // Follow one landmark from the search line outwards, re-centering on the darkest window each step
+  function trace(img, c, d, nrm, wPx, thr, contrast, maxLen) {
+    const half = Math.round(wPx / 2 + Math.max(4, wPx * 0.6)), win = Math.max(2, Math.round(wPx * 0.6));
+    const res = { 1: [], [-1]: [] };
+    for (const dir of [1, -1]) {
+      let off = 0, miss = 0;
+      for (let t = dir; Math.abs(t) < maxLen; t += dir) {
+        const bx = c.x + nrm.x * t, by = c.y + nrm.y * t, seg = [];
+        for (let k = -half; k <= half; k++) seg.push(sample(img, bx + d.x * (off + k), by + d.y * (off + k)));
+        let sum = 0; for (let k = 0; k < win; k++) sum += seg[k];
+        let bestS = sum, bestK = 0;
+        for (let k = win; k < seg.length; k++) { sum += seg[k] - seg[k - win]; if (sum < bestS) { bestS = sum; bestK = k - win + 1; } }
+        const mean = bestS / win; let edge = 0; for (const v of seg) if (v > edge) edge = v;
+        const good = mean < thr && edge - mean > contrast * 0.4;
+        if (!good) { if (++miss > 6) break; /* tolerate small gaps between groups of cards */ res[dir].push(null); continue; }
+        miss = 0;
+        const shift = bestK + win / 2 - 0.5 - half;
+        off += Math.max(-1.5, Math.min(1.5, shift));
+        res[dir].push(off);
+      }
+      while (res[dir].length && res[dir][res[dir].length - 1] === null) res[dir].pop();
+    }
+    // offsets indexed by t from -up..+down
+    // pad both ends a little: the outermost card's mark is often fainter; the decoder skips rows that hold no card
+    const n0 = res[-1].length + res[1].length + 1, pad = Math.round(n0 * 0.05);
+    for (const dir of [1, -1]) { const a = res[dir], last = a.length ? a[a.length - 1] : 0; for (let k = 0; k < pad; k++) a.push(last); }
+    const up = res[-1].reverse(), down = res[1], arr = [...up, 0, ...down];
+    for (let i = 0; i < arr.length; i++) if (arr[i] === null) arr[i] = arr[i - 1] ?? 0;
+    return { t0: -up.length, offs: arr };
+  }
+
+  const smooth = (a, r) => a.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(a.length - 1, i + r); k++) { s += a[k]; c++; } return s / c; });
+
+  // Decode one located code into an ordered list of card indices (Decode + Resolve stages)
+  function decodeHit(img, f, hit, opts = {}) {
+    const { p, d } = hit, W = hit.W;
+    // stack direction: perpendicular to code axis; for directional codes the layout fixes "down" (card 0 at top)
+    let nrm = { x: -d.y, y: d.x };
+    if (f.palLayout && nrm.y < 0) nrm = { x: -nrm.x, y: -nrm.y };
+    const at = u => ({ x: p.x + d.x * u * W, y: p.y + d.y * u * W });
+    const A = f.innerA, B = f.innerB;
+    const lmDark = [A, B].map(m => sample(img, at(m.uc).x, at(m.uc).y));
+    const sp = f.refSpaces.map(m => sample(img, at(m.uc).x, at(m.uc).y));
+    const darkL = (lmDark[0] + lmDark[1]) / 2, lightL = sp.reduce((a, b) => a + b, 0) / sp.length;
+    const contrast = lightL - darkL; if (contrast < 25) return { fail: 'Kontrast zu gering' };
+    const thr = darkL + contrast * 0.5, maxLen = W * 1.2;
+    const ta = trace(img, at(A.uc), d, nrm, A.uw * W, thr, contrast, maxLen);
+    const tb = trace(img, at(B.uc), d, nrm, B.uw * W, thr, contrast, maxLen);
+    // when one landmark trace stops early (gaps in hand-drawn marks), extend it over the other's stretch;
+    // such readings must then decode more cleanly to count
+    let extended = false;
+    { const la = ta.offs.length, lb = tb.offs.length;
+      if (Math.abs(la - lb) > (la + lb) / 2 * 0.35) {
+        if (Math.abs(la - lb) > Math.max(la, lb) * 0.6) return { fail: 'Deckkontur unklar', H: (la + lb) / 2 };
+        const top = Math.min(ta.t0, tb.t0), bot = Math.max(ta.t0 + la, tb.t0 + lb);
+        for (const tr of [ta, tb]) { const o = tr.offs; tr.offs = [...Array(tr.t0 - top).fill(o[0]), ...o, ...Array(bot - tr.t0 - o.length).fill(o[o.length - 1])]; tr.t0 = top; }
+        extended = true;
+      } }
+    const lenA = ta.offs.length, lenB = tb.offs.length, H = (lenA + lenB) / 2;
+    if (Math.min(lenA, lenB) < Math.min(f.minCardCount * 2, opts.minPx || 24)) return { fail: 'Deck zu klein im Bild', H };
+    // contour points of each traced landmark; mark lines are resampled between the deck extents of both landmarks
+    const pA = at(A.uc), pB = at(B.uc);
+    const contour = (tr, p0) => smooth(tr.offs, 4).map((o, k) => ({ x: p0.x + nrm.x * (tr.t0 + k) + d.x * o, y: p0.y + nrm.y * (tr.t0 + k) + d.y * o }));
+    const cA = contour(ta, pA), cB = contour(tb, pB);
+    const lerpC = (c, s) => { const x = s * (c.length - 1), i = Math.min(c.length - 2, Math.floor(x)), fr = x - i; return { x: c[i].x + (c[i + 1].x - c[i].x) * fr, y: c[i].y + (c[i + 1].y - c[i].y) * fr }; };
+    const R = Math.max(Math.round(Math.max(lenA, lenB) * 1.5), f.n * 5);
+    const cols = f.bm.map(m => (m.uc - A.uc) / (B.uc - A.uc));
+    const spF = f.refSpaces.map(m => (m.uc - A.uc) / (B.uc - A.uc)), bw = f.bm[0].uw * W;
+    const rows = [], thrRow = [], path = { a: [], b: [] }, XS = [-0.33, -0.22, -0.11, 0, 0.11, 0.22, 0.33];
+    for (let r = 0; r < R; r++) {
+      const sN = (r + 0.5) / R, a = lerpC(cA, sN), b = lerpC(cB, sN);
+      if (r % 2 === 0) { path.a.push(a); path.b.push(b); }
+      const ux = (b.x - a.x), uy = (b.y - a.y), ul = Math.hypot(ux, uy) || 1;
+      const pt = fr => ({ x: a.x + ux * fr, y: a.y + uy * fr });
+      const lum = fr => { const q = pt(fr); let s = 0; for (const k of XS) s += sample(img, q.x + ux / ul * k * bw, q.y + uy / ul * k * bw); return s / XS.length; };
+      const dk = (sample(img, a.x, a.y) + sample(img, b.x, b.y)) / 2;
+      const lt = spF.reduce((s, fr) => s + lum(fr), 0) / spF.length;
+      thrRow.push((dk + lt) / 2);
+      rows.push(cols.map(lum));
+    }
+    const th = smooth(thrRow, 3);
+    // Sharpness check (4x1 kernel +1 +1 -1 -1 along each mark line)
+    let sharp = 0;
+    for (let c = 0; c < cols.length; c++) { let m = 0; for (let r = 0; r + 3 < R; r++) m = Math.max(m, Math.abs(rows[r][c] + rows[r + 1][c] - rows[r + 2][c] - rows[r + 3][c])); sharp += m / (2 * contrast); }
+    sharp /= cols.length;
+    // Bit words -> error corrected card indices
+    let corrected = 0;
+    const idx = rows.map((v, r) => {
+      let w = 0; for (let c = 0; c < cols.length; c++) if (v[c] < th[r]) w |= 1 << f.bm[c].bit;
+      const i = f.ec[w]; if (i >= 0 && f.dist[w] > 0) corrected++;
+      return i;
+    });
+    // clusters (greedy, per row) -> only used to estimate the card thickness in rows
+    const cl = [];
+    for (let r = 0; r < idx.length; r++) {
+      const i = idx[r]; if (i < 0) continue;
+      const last = cl[cl.length - 1];
+      if (last && last.i === i && r - last.end <= 2) { last.wt++; last.end = r; } else cl.push({ i, wt: 1, start: r, end: r });
+    }
+    const ws = cl.filter(c => c.wt >= 2).map(c => c.wt).sort((x, y) => x - y);
+    let L = ws.length ? ws[Math.floor(ws.length * 0.6)] : R / f.n;
+    L = Math.max(2, Math.min(L, R / Math.max(2, opts.minCards || 2)));
+    // Soft segmentation (dynamic programming): split the rows into card bands of plausible thickness and give each band
+    // the code that matches its soft bit values best. Robust against blurred card borders and hand-drawn, uneven marks.
+    const NC = cols.length, codes = f.idxToCode, K = codes.length;
+    // per-column threshold: hand-drawn marks differ in darkness from column to column
+    const colT = cols.map((_, k) => { const v = rows.map(rw => rw[k]).sort((a, b) => a - b), lo = v[Math.floor(v.length * 0.1)], hi = v[Math.floor(v.length * 0.9)], tm = th.reduce((a, b) => a + b, 0) / th.length; return hi - lo > contrast * 0.4 ? (lo + hi) / 2 : tm; });
+    const P = new Float32Array((R + 1) * K);
+    for (let r = 0; r < R; r++) {
+      const sv = rows[r].map((v, k) => Math.max(-1, Math.min(1, (0.5 * th[r] + 0.5 * colT[k] - v) / (contrast * 0.35))));
+      for (let i = 0; i < K; i++) {
+        let sc = 0; const c = codes[i];
+        for (let k = 0; k < NC; k++) sc += (c >> f.bm[k].bit & 1) ? sv[k] : -sv[k];
+        P[(r + 1) * K + i] = P[r * K + i] + sc / NC;
+      }
+    }
+    const dp = L => {
+      const Lmin = Math.max(1, Math.floor(L * 0.6)), Lmax = Math.ceil(L * 1.5), lam = 0.35, segPen = 0.8;
+      const best = new Float32Array(R + 1).fill(-1e9), from = new Int32Array(R + 1), code = new Int32Array(R + 1).fill(-1);
+      best[0] = 0;
+      for (let r = 1; r <= R; r++) {
+        best[r] = best[r - 1] - 0.15; from[r] = r - 1; code[r] = -1; // skip a row (unreadable)
+        for (let len = Lmin; len <= Lmax && len <= r; len++) {
+          const s0 = r - len, base = best[s0] - lam * Math.abs(len - L) * 0.5 - segPen;
+          if (base < -1e8) continue;
+          for (let i = 0; i < K; i++) {
+            const v = base + P[r * K + i] - P[s0 * K + i];
+            if (v > best[r]) { best[r] = v; from[r] = s0; code[r] = i; }
+          }
+        }
+      }
+      const segs = [];
+      for (let r = R; r > 0; r = from[r]) if (code[r] >= 0) {
+        const s0 = from[r], i = code[r], q = (P[r * K + i] - P[s0 * K + i]) / (r - s0);
+        segs.push({ i, wt: r - s0, r: (s0 + r) / 2, q });
+      }
+      return { segs, score: best[R], L };
+    };
+    // card thickness unknown (partial decks, zoom): try plausible thicknesses, keep the best explanation
+    // coarse search over thicknesses, then refine around the best one
+    const Lhi = R / Math.max(2, opts.minCards || 2), Llo = Math.max(2, R / (f.n + 2));
+    let bestRun = null;
+    const tryL = Lc => { const run = dp(Math.round(Lc * 10) / 10); if (!bestRun || run.score > bestRun.score) bestRun = run; };
+    for (let Lc = Llo; Lc <= Lhi; Lc *= 1.12) tryL(Lc);
+    const Lb = bestRun.L; for (let Lc = Lb * 0.9; Lc <= Lb * 1.1; Lc *= 1.025) if (Math.abs(Lc - Lb) > 0.05) tryL(Lc);
+    let segs = bestRun.segs;
+    segs.reverse();
+    segs = segs.filter(c => c.q > 0.3);
+    // merge neighbours with the same card, then Genocide rule: a card appears only once (keep the strongest band)
+    const m = []; segs.forEach(c => { const l = m[m.length - 1]; if (l && l.i === c.i) { l.q = (l.q * l.wt + c.q * c.wt) / (l.wt + c.wt); l.wt += c.wt; } else m.push({ ...c }); });
+    const strongest = new Map(); m.forEach(c => { const o = strongest.get(c.i); if (!o || c.q * c.wt > o.q * o.wt) strongest.set(c.i, c); });
+    const out = m.filter(c => strongest.get(c.i) === c);
+    const meanQ = out.reduce((a, c) => a + c.q, 0) / (out.length || 1);
+    if (meanQ < (extended ? 0.6 : 0.5)) return { fail: 'Code unleserlich', H, meanQ, n: out.length, path };
+    return { cards: out, meanQ, L: bestRun.L, H, sharp, corrected, contrast, path, nrm, rows: idx.length };
+  }
+
+  // Search grid over the whole image (center-out), collecting several independent hits
+  function search(img, f, opts = {}) {
+    prepareFormat(f);
+    const { w, h } = img, diag = Math.hypot(w, h), cx = w / 2, cy = h / 2;
+    const minPx = opts.minPx || Math.max(60, Math.min(w, h) * 0.08);
+    const hits = [], maxHits = opts.maxHits || 24;
+    const angles = []; for (let a = 0; a < 180; a += 2) angles.push(a);
+    const offs = []; for (let o = 0; o <= diag / 2; o += 9) { offs.push(o); if (o) offs.push(-o); }
+    let lines = 0;
+    for (const o of offs) {
+      for (const a of angles) {
+        const th = a * Math.PI / 180, d = { x: Math.cos(th), y: Math.sin(th) }, nm = { x: -d.y, y: d.x };
+        const ox = cx + nm.x * o, oy = cy + nm.y * o;
+        // clip line to image
+        let t0 = -diag / 2, t1 = diag / 2;
+        for (const [pc, dc, lim] of [[ox, d.x, w - 2], [oy, d.y, h - 2]]) {
+          if (Math.abs(dc) < 1e-9) { if (pc < 0 || pc > lim) { t0 = 1; t1 = 0; } continue; }
+          let ta = (0 - pc) / dc, tb = (lim - pc) / dc; if (ta > tb) [ta, tb] = [tb, ta];
+          t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+        }
+        if (t1 - t0 < minPx) continue;
+        const len = Math.floor(t1 - t0), prof = new Float32Array(len);
+        for (let k = 0; k < len; k++) prof[k] = sample(img, ox + d.x * (t0 + k), oy + d.y * (t0 + k));
+        lines++;
+        const m = matchLine(prof, f, minPx);
+        if (!m) continue;
+        const start = m.flip ? m.s + m.W : m.s; // pixel position (along line) of u=0
+        const dd = m.flip ? { x: -d.x, y: -d.y } : d;
+        const p = { x: ox + d.x * (t0 + start), y: oy + d.y * (t0 + start) };
+        // skip near-duplicate hits (same place & angle)
+        if (hits.some(hh => Math.hypot(hh.p.x - p.x, hh.p.y - p.y) < 6 && Math.abs(hh.a - a) < 5)) continue;
+        hits.push({ p, d: dd, W: m.W, a, score: m.score });
+        if (hits.length >= maxHits) return { hits, lines };
+      }
+    }
+    return { hits, lines };
+  }
+
+  // History Cache Merge: link counts across all decoded results -> single ordered deck + confidence factor
+  function merge(results) {
+    const links = new Map(), cardSeen = new Map(), N = results.length;
+    const key = (a, b) => a + '>' + b;
+    for (const r of results) {
+      const seq = ['H', ...r.map(c => c.i), 'T'];
+      new Set(r.map(c => c.i)).forEach(i => cardSeen.set(i, (cardSeen.get(i) || 0) + 1));
+      for (let k = 0; k + 1 < seq.length; k++) links.set(key(seq[k], seq[k + 1]), (links.get(key(seq[k], seq[k + 1])) || 0) + 1);
+    }
+    const order = [], used = new Set(), counts = [];
+    let cur = 'H';
+    for (let guard = 0; guard < 400; guard++) {
+      let best = null, bc = 0;
+      for (const [k, c] of links) {
+        const [a, b] = k.split('>');
+        if (a !== String(cur) || used.has(b)) continue;
+        if (c > bc) { bc = c; best = b; }
+      }
+      if (best === null) break;
+      counts.push(bc);
+      if (best === 'T') break;
+      used.add(best); order.push(+best); cur = best;
+    }
+    // missing-card pass: cards seen in most results but not linked in yet are re-inserted after their most common predecessor
+    for (const [i, c] of cardSeen) {
+      if (used.has(String(i)) || c < N * 0.9) continue; // analysis.MissingCardPopularity = 0.9
+      let bestPrev = null, bc = 0;
+      for (const [k, cc] of links) { const [a, b] = k.split('>'); if (b === String(i) && cc > bc && (a === 'H' || used.has(a))) { bc = cc; bestPrev = a; } }
+      const pos = bestPrev === 'H' ? 0 : order.indexOf(+bestPrev) + 1;
+      if (bestPrev !== null) { order.splice(pos, 0, i); used.add(String(i)); counts.push(bc); }
+    }
+    const conf = counts.length ? counts.reduce((a, b) => a + b, 0) / counts.length / N * 100 : 0;
+    return { order, conf };
+  }
+
+  // Outlier rejection (medoid by shared card-to-card links) + history merge over any set of readings
+  function combine(decoded) {
+    const linkSet = x => new Set(x.cards.slice(1).map((c, k) => x.cards[k].i + '>' + c.i));
+    const sets = decoded.map(linkSet);
+    const jac = (a, b) => { let n = 0; for (const v of a) if (b.has(v)) n++; return n / (a.size + b.size - n || 1); };
+    let med = 0, bestS = -1;
+    sets.forEach((a, i) => { const sc = sets.reduce((t, b, j) => t + (i === j ? 0 : jac(a, b)), 0); if (sc > bestS) { bestS = sc; med = i; } });
+    const kept = decoded.filter((_, i) => jac(sets[i], sets[med]) >= 0.5);
+    const m = merge(kept.map(x => x.cards));
+    if (kept.length === 1) m.conf = Math.min(m.conf, 60); // one reading alone is never a confident result
+    return { kept, rejected: decoded.length - kept.length, order: m.order, conf: m.conf };
+  }
+
+  function scan(img, f, opts = {}) {
+    prepareFormat(f);
+    const t0 = performance.now();
+    const { hits, lines } = search(img, f, opts);
+    const minCards = Math.min(f.minCardCount, opts.minCards || 5);
+    const decoded = [], fails = {};
+    for (const hh of hits) {
+      const r = decodeHit(img, f, hh, { minCards: minCards });
+      if (r.fail) { fails[r.fail] = (fails[r.fail] || 0) + 1; continue; }
+      if (r.cards.length < minCards) { fails['Zu wenige Karten'] = (fails['Zu wenige Karten'] || 0) + 1; continue; }
+      decoded.push({ ...r, hit: hh });
+    }
+    let res = { format: f, hits, lines, decoded, fails, ms: 0, kept: [] };
+    if (decoded.length) { const c = combine(decoded); res.kept = c.kept; res.decoded = c.kept; res.rejected = c.rejected; res.order = c.order; res.conf = c.conf; }
+    res.ms = performance.now() - t0;
+    return res;
+  }
+
+  return { prepareFormat, scan, combine, search, decodeHit, merge, revBits, trace, sample };
+})();
+if (typeof module !== 'undefined') module.exports = Scanner;
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const formats = DECKS, active = formats.filter(f => !f.ignored);
+const SHEET_FMT = formats.find(f => f.name === 'mds18-54-long') || active[0];
+const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
+let img = null, res = null, expected = null, reversed = false;
+
+const SUIT = { H: ['♥', 1], D: ['♦', 1], C: ['♣', 0], S: ['♠', 0] };
+const face = code => code[0] === 'X' ? { r: 'JOKER', s: '', red: false, j: true }
+  : { r: code[0] === 'T' ? '10' : code[0], s: (SUIT[code[1]] || ['?'])[0], red: !!(SUIT[code[1]] || [])[1] };
+
+function load(src) {
+  const k = Math.min(1, 2400 / Math.max(src.width, src.height));
+  cv.width = Math.round(src.width * k); cv.height = Math.round(src.height * k);
+  ctx.drawImage(src, 0, 0, cv.width, cv.height);
+  const px = ctx.getImageData(0, 0, cv.width, cv.height), d = new Uint8Array(cv.width * cv.height);
+  for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px.data[i] * 77 + px.data[i + 1] * 150 + px.data[i + 2] * 29) >> 8;
+  img = { w: cv.width, h: cv.height, d, bitmap: px };
+  cv.hidden = false; $('empty').hidden = true; $('legend').hidden = false;
+}
+
+function run() {
+  if (!img) return;
+  $('busy').hidden = false;
+  setTimeout(() => {
+    let best = null;
+    for (const f of active) {
+      const r = Scanner.scan(img, f, { maxHits: 14 });
+      const score = r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01;
+      if (!best || score > best.score) best = { ...r, score };
+      if (r.order && r.conf > 92 && r.decoded.length > 6) break;
+    }
+    res = best; $('busy').hidden = true; render();
+  }, 30);
+}
+
+function overlay() {
+  ctx.putImageData(img.bitmap, 0, 0);
+  if (!res || !res.decoded || !res.decoded.length) return;
+  const lw = Math.max(2, cv.width / 600);
+  ctx.lineWidth = lw;
+  for (const x of res.decoded) { // search lines that hit the code
+    const { p, d, W } = x.hit;
+    ctx.strokeStyle = 'rgba(255,59,79,.85)'; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + d.x * W, p.y + d.y * W); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(54,224,122,.95)';
+  for (const x of res.decoded) for (const pth of [x.path.a, x.path.b]) { ctx.beginPath(); pth.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.stroke(); }
+  const a = res.decoded[0].path.a[0], b = res.decoded[0].path.b[0];
+  ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = lw * 2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+}
+const tile = (fc, cls, n) => { const c = face(fc);
+  return `<li class="${c.red ? 'r ' : ''}${c.j ? 'j ' : ''}${cls}">${n ? `<span class="n">${n}</span>` : ''}<span>${c.r}${c.s ? `<span class="s">${c.s}</span>` : ''}</span></li>`; };
+
+function render() {
+  overlay();
+  $('out').hidden = false;
+  if (!res || !res.order) {
+    $('st').textContent = res && res.hits.length ? 'Code found, but not readable' : 'No code found';
+    $('meta').innerHTML = '<span class="bad">Try a sharper, closer photo of the whole edge.</span>';
+    $('deck').innerHTML = ''; $('missWrap').hidden = true; $('tools').hidden = true; return;
+  }
+  const f = res.format, base = i => i % f.n;
+  const order = reversed ? res.order.slice().reverse() : res.order;
+  const seen = new Set(order.map(base)), missing = f.faces.map((_, i) => i).filter(i => !seen.has(i));
+  const conf = res.conf;
+  $('st').textContent = `${order.length} cards`;
+  $('meta').innerHTML = `${conf.toFixed(0)}% confidence${conf < 70 ? ' · <span class="bad">uncertain</span>' : ''}`;
+  $('deck').innerHTML = order.map((i, k) => tile(f.faces[base(i)], f.rev && i >= f.n ? 'fu' : '', k + 1)).join('');
+  $('missWrap').hidden = !missing.length;
+  $('miss').innerHTML = missing.map(i => tile(f.faces[i], 'miss')).join('');
+  $('tools').hidden = false;
+}
+
+// Example photo: generated, shuffled deck edge
+function makeSample(o = {}) {
+  const f = Scanner.prepareFormat(o.fmt ? formats.find(x => String(x.id) === String(o.fmt)) : SHEET_FMT);
+  const order = f.faces.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+  if (o.count) order.length = o.count;
+  if (f.rev) for (let k = 0; k < 3; k++) { const j = Math.random() * order.length | 0; order[j] += f.n; }
+  const W = 1600, H = 1000, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const bg = g.createRadialGradient(W * .4, H * .3, 50, W / 2, H / 2, W * .8); bg.addColorStop(0, '#5a4a3a'); bg.addColorStop(1, '#2a211a'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const EG = f.edgeMM || 63, mm = o.mm || Math.min(17, 1400 / EG), edgeW = EG * mm, cardH = 0.3 * mm, stackH = cardH * order.length;
+  g.save(); g.translate(W / 2, H / 2); g.rotate((o.angle ?? (Math.random() * 16 - 8)) * Math.PI / 180); g.translate(-edgeW / 2, -stackH / 2);
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(8, 10, edgeW, stackH);
+  const x0 = (EG - f.totalMM) / 2 * mm; let jit = 0;
+  order.forEach((ci, k) => {
+    jit = Math.max(-0.7, Math.min(0.7, jit + (Math.random() - .5) * 0.3));
+    const y = k * cardH, dx = jit * mm, code = f.idxToCode[ci];
+    g.fillStyle = `hsl(40,30%,${92 + Math.random() * 4}%)`; g.fillRect(dx, y, edgeW, cardH);
+    g.fillStyle = 'rgba(20,18,16,.92)';
+    for (const m of f.marks) if (m.t === 'L' || (m.t === 'B' && (code >> m.bit & 1))) g.fillRect(dx + x0 + m.s * mm, y, m.w * mm, cardH + .3);
+    g.fillStyle = 'rgba(120,110,95,.25)'; g.fillRect(dx, y + cardH - 0.8, edgeW, 0.8);
+  });
+  g.restore();
+  const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; const g2 = c2.getContext('2d');
+  g2.filter = `blur(${o.blur || 1.1}px)`; g2.drawImage(c, 0, 0); g2.filter = 'none';
+  const id = g2.getImageData(0, 0, W, H), p = id.data;
+  for (let i = 0; i < p.length; i += 4) { const nz = (Math.random() - .5) * (o.noise || 22); p[i] += nz; p[i + 1] += nz; p[i + 2] += nz; }
+  g2.putImageData(id, 0, 0);
+  expected = { f, order };
+  return c2;
+}
+
+// ---------- Tracing sheet: A4, 1:1, vector PDF ----------
+const circ = (cx, cy, r) => { const k = 0.5523 * r; return [['M', cx + r, cy], ['C', cx + r, cy + k, cx + k, cy + r, cx, cy + r], ['C', cx - k, cy + r, cx - r, cy + k, cx - r, cy], ['C', cx - r, cy - k, cx - k, cy - r, cx, cy - r], ['C', cx + k, cy - r, cx + r, cy - k, cx + r, cy], ['Z']]; };
+const SHAPES = { // suit outlines in a 10 x 10 box
+  H: [['M', 5, 9.4], ['C', 1, 6.4, 0, 4.2, 0.9, 2.6], ['C', 2, 0.6, 4.4, 0.9, 5, 2.9], ['C', 5.6, 0.9, 8, 0.6, 9.1, 2.6], ['C', 10, 4.2, 9, 6.4, 5, 9.4], ['Z']],
+  D: [['M', 5, 0.4], ['L', 8.4, 5], ['L', 5, 9.6], ['L', 1.6, 5], ['Z']],
+  S: [['M', 5, 0.4], ['C', 3, 2.8, 0.5, 4.4, 0.8, 6.4], ['C', 1.1, 8.2, 3.4, 8.5, 4.5, 7.1], ['C', 4.4, 8.2, 4, 9, 3.2, 9.6], ['L', 6.8, 9.6], ['C', 6, 9, 5.6, 8.2, 5.5, 7.1], ['C', 6.6, 8.5, 8.9, 8.2, 9.2, 6.4], ['C', 9.5, 4.4, 7, 2.8, 5, 0.4], ['Z']],
+  C: [...circ(5, 2.7, 2.2), ...circ(2.7, 6, 2.2), ...circ(7.3, 6, 2.2), ['M', 4.6, 5.6], ['L', 4, 9.6], ['L', 6, 9.6], ['L', 5.4, 5.6], ['Z']]
+};
+function sheetOps() {
+  // A4 portrait, 1:1, two 88 mm columns side by side, ~5 mm printer margins
+  const f = Scanner.prepareFormat(SHEET_FMT), EDGE = f.edgeMM || 63, x0 = (EDGE - f.totalMM) / 2, per = Math.ceil(f.n / 2), markH = 3.2;
+  const top = 38, pitch = Math.min(9.4, (288 - top) / (per - 1)), cols = [14.5, 14.5 + EDGE + 13.5];
+  const ops = [], T = (x, y, size, s, o = {}) => ops.push({ t: 'text', x, y, size, s, ...o });
+  T(6, 11, 4.6, 'Tracing sheet', { bold: true });
+  T(6, 16.8, 2.8, 'Lay each card FACE DOWN above its line: long edge flush on the line, corners at the two end stops.');
+  T(6, 20.8, 2.8, 'Copy the black marks onto the edge. For the second long edge, turn the card around (still face down) and repeat.');
+  const rx = 6, ry = 25.5;
+  ops.push({ t: 'rect', x: rx, y: ry, w: 100, h: 1, fill: 0 });
+  for (let v = 0; v <= 100; v++) ops.push({ t: 'line', x1: rx + v, y1: ry + 1, x2: rx + v, y2: ry + (v % 10 ? 2 : 3), sw: 0.12 });
+  T(rx + 103, ry + 2.6, 2.6, 'Print at 100 %: this bar must measure exactly 100 mm.');
+  f.faces.forEach((fc, i) => {
+    const lx = cols[i < per ? 0 : 1], ly = top + (i % per) * pitch, code = f.idxToCode[i];
+    const red = fc[1] === 'H' || fc[1] === 'D';
+    if (fc[0] === 'X') T(lx - 1.2, ly + 2.5, 2.1, 'JOKER', { anchor: 'end', bold: true });
+    else {
+      ops.push({ t: 'shape', d: SHAPES[fc[1]], x: lx - 4.6, y: ly - 0.1, s: 0.33, red });
+      T(lx - 5.4, ly + 2.7, 3.3, fc[0] === 'T' ? '10' : fc[0], { anchor: 'end', bold: true, red });
+    }
+    ops.push({ t: 'line', x1: lx, y1: ly, x2: lx + EDGE, y2: ly, sw: 0.25 });
+    for (const ex of [lx, lx + EDGE]) ops.push({ t: 'line', x1: ex, y1: ly - 2, x2: ex, y2: ly + markH + 0.8, sw: 0.25 });
+    for (const m of f.marks) {
+      if (m.t === 'S') continue;
+      const on = m.t === 'L' || (code >> m.bit & 1);
+      ops.push({ t: 'rect', x: lx + x0 + m.s, y: ly, w: m.w, h: markH, fill: on ? 0 : null, stroke: on ? null : 0.75, sw: 0.1 });
+    }
+  });
+  return [ops];
+}
+const fmt1 = v => (Math.round(v * 10) / 10).toString();
+function sheetPdf() {
+  const k = 72 / 25.4, H = 297, n = v => (v * k).toFixed(2), Y = v => ((H - v) * k).toFixed(2);
+  const esc = t => String(t).replace(/[\\()]/g, c => '\\' + c);
+  const tw = (s, size, bold) => s.length * size * (bold ? 0.6 : 0.52);
+  const col = red => red ? '0.55 0.11 0.2' : '0 0 0';
+  const stream = ops => { let c = '';
+    for (const o of ops) {
+      if (o.t === 'rect') {
+        if (o.fill === 0) c += `0 g ${n(o.x)} ${Y(o.y + o.h)} ${n(o.w)} ${n(o.h)} re f\n`;
+        else c += `${o.stroke} G ${n(o.sw)} w ${n(o.x)} ${Y(o.y + o.h)} ${n(o.w)} ${n(o.h)} re S\n`;
+      } else if (o.t === 'line') c += `0 G ${n(o.sw)} w ${n(o.x1)} ${Y(o.y1)} m ${n(o.x2)} ${Y(o.y2)} l S\n`;
+      else if (o.t === 'shape') {
+        const P = (x, y) => `${n(o.x + x * o.s)} ${Y(o.y + y * o.s)}`;
+        c += `${col(o.red)} rg `;
+        for (const [cmd, ...a] of o.d) c += cmd === 'M' ? `${P(a[0], a[1])} m ` : cmd === 'L' ? `${P(a[0], a[1])} l ` : cmd === 'C' ? `${P(a[0], a[1])} ${P(a[2], a[3])} ${P(a[4], a[5])} c ` : 'h ';
+        c += 'f\n0 g\n';
+      } else {
+        const w = tw(o.s, o.size, o.bold), x = o.anchor === 'end' ? o.x - w : o.anchor === 'middle' ? o.x - w / 2 : o.x;
+        c += `${col(o.red)} rg BT /${o.bold ? 'F2' : 'F1'} ${n(o.size)} Tf ${n(x)} ${Y(o.y)} Td (${esc(o.s)}) Tj ET 0 g\n`;
+      }
+    }
+    return c; };
+  const pages = sheetOps(), np = pages.length;
+  // objects: 1 catalog, 2 pages, 3 font, 4 bold font, then per page: page obj + content obj
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${pages.map((_, i) => `${5 + i * 2} 0 R`).join(' ')}] /Count ${np} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+  pages.forEach((ops, i) => {
+    const c = stream(ops);
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`);
+    objs.push(`<< /Length ${c.length} >>\nstream\n${c}endstream`);
+  });
+  let pdf = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const bytes = new Uint8Array(pdf.length); for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 255;
+  return bytes;
+}
+
+let dl = null;
+(async () => { try { if (window.claude && claude.use) dl = await claude.use('downloads'); } catch (e) {} })();
+const note = t => { $('dlnote').hidden = !t; $('dlnote').textContent = t || ''; };
+$('sheet').addEventListener('click', async () => {
+  note('');
+  if (!dl) { note('Downloads are not available in this view. Open the page on claude.ai.'); return; }
+  try { await dl.save({ filename: 'tracing-sheet.pdf', data: new Blob([sheetPdf()], { type: 'application/pdf' }) }); }
+  catch (e) { note('The download was not saved.'); }
+});
+
+function fail(msg) { $('out').hidden = false; $('st').textContent = msg; $('meta').textContent = ''; }
+async function decodeFile(file) {
+  // several decoders: the frame inside Claude can refuse one way but not another
+  if (window.createImageBitmap) { try { return await createImageBitmap(file); } catch (e) {} }
+  const viaSrc = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
+  try { return await viaSrc(await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); })); } catch (e) {}
+  const url = URL.createObjectURL(file);
+  try { return await viaSrc(url); } finally { URL.revokeObjectURL(url); }
+}
+async function useFile(file) {
+  if (!file) return;
+  if (file.type && !/^image\//.test(file.type)) return fail('This is not an image');
+  try { const im = await decodeFile(file); expected = null; reversed = false; load(im); run(); }
+  catch (e) { fail(/hei[cf]/i.test(file.type + file.name) ? 'HEIC photos cannot be opened here, please use JPEG or PNG' : 'Could not open this image'); }
+}
+const pick = e => { const f = [...(e.target.files || [])][0]; useFile(f); e.target.value = ''; };
+$('file').addEventListener('change', pick);
+$('file2').addEventListener('change', pick);
+// standalone (own web page): live camera works; inside Claude the camera is blocked, so link out instead
+document.querySelectorAll(STANDALONE ? '.art' : '.sa').forEach(e => e.hidden = true);
+document.querySelectorAll(STANDALONE ? '.sa' : '.art').forEach(e => e.hidden = false);
+if (STANDALONE) { $('ext').remove(); $('live').addEventListener('click', startCam); $('live2').addEventListener('click', startCam); }
+$('file3').addEventListener('change', pick);
+$('file4').addEventListener('change', pick);
+const stage = $('stage');
+// drops anywhere on the page land here, so the surrounding app does not take the file
+for (const t of [document, stage]) {
+  t.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; stage.classList.add('over'); });
+  t.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); stage.classList.remove('over'); useFile(e.dataTransfer && e.dataTransfer.files[0]); });
+}
+stage.addEventListener('dragleave', () => stage.classList.remove('over'));
+// paste a photo (Ctrl/Cmd+V)
+document.addEventListener('paste', e => { const it = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.kind === 'file'); if (it) { e.preventDefault(); useFile(it.getAsFile()); } });
+// ---------- Live scan: camera stream, guide frame, continuous reading with history merge (like the original Seer) ----------
+const cam = { stream: null, track: null, on: false, z: 1, hw: false, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, busy: false };
+const work = document.createElement('canvas'), wctx = work.getContext('2d', { willReadFrequently: true });
+const vid = $('vid'), gcv = $('guide'), gctx = gcv.getContext('2d');
+function guideRect() { // in displayed (container) pixels
+  const W = gcv.clientWidth, H = gcv.clientHeight, gw = W * 0.9, gh = Math.min(H * 0.5, gw * 0.24);
+  return { x: (W - gw) / 2, y: (H - gh) / 2, w: gw, h: gh, W, H };
+}
+function drawGuide(state) {
+  const r = guideRect(), dpr = devicePixelRatio || 1;
+  gcv.width = r.W * dpr; gcv.height = r.H * dpr; gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  gctx.fillStyle = 'rgba(0,0,0,.38)'; gctx.fillRect(0, 0, r.W, r.H); gctx.clearRect(r.x, r.y, r.w, r.h);
+  gctx.strokeStyle = state === 'ok' ? '#36e07a' : state === 'seen' ? '#ffd34d' : '#fff'; gctx.lineWidth = 3;
+  const k = 22; gctx.beginPath();
+  for (const [x, y, dx, dy] of [[r.x, r.y, 1, 1], [r.x + r.w, r.y, -1, 1], [r.x, r.y + r.h, 1, -1], [r.x + r.w, r.y + r.h, -1, -1]]) { gctx.moveTo(x + dx * k, y); gctx.lineTo(x, y); gctx.lineTo(x, y + dy * k); }
+  gctx.stroke();
+}
+function hint(t, ok) { $('hint').textContent = t; $('hint').classList.toggle('ok', !!ok); }
+async function startCam() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return camFail();
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+  } catch (e) { return camFail(e); }
+  cam.track = cam.stream.getVideoTracks()[0];
+  const caps = cam.track.getCapabilities ? cam.track.getCapabilities() : {};
+  // focus and expose on the guide frame (centre), keep adjusting while the phone moves
+  const adv = {};
+  if (caps.focusMode && caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
+  if (caps.exposureMode && caps.exposureMode.includes('continuous')) adv.exposureMode = 'continuous';
+  if (caps.whiteBalanceMode && caps.whiteBalanceMode.includes('continuous')) adv.whiteBalanceMode = 'continuous';
+  if ('pointsOfInterest' in caps || (cam.track.getSettings && 'pointsOfInterest' in cam.track.getSettings())) adv.pointsOfInterest = [{ x: 0.5, y: 0.5 }];
+  for (const [k, v] of Object.entries(adv)) { try { await cam.track.applyConstraints({ advanced: [{ [k]: v }] }); } catch (e) {} }
+  cam.hw = !!caps.zoom; cam.zmax = caps.zoom ? Math.min(caps.zoom.max, 4) : 3; cam.zmin = caps.zoom ? caps.zoom.min : 1;
+  $('torch').hidden = !caps.torch;
+  vid.srcObject = cam.stream; await vid.play().catch(() => {});
+  $('empty').hidden = true; cv.hidden = true; $('legend').hidden = true; $('out').hidden = true; $('cam').hidden = false;
+  Object.assign(cam, { on: true, z: 1, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null }); setZoom(1);
+  hint('Fit the deck edge in the frame'); drawGuide(); loop();
+}
+function camFail(e) {
+  if (STANDALONE) { note('Live camera not available, opening the camera for a photo instead.'); try { $('file4').click(); } catch (x) {} return; }
+  note(e && e.name === 'NotAllowedError' ? 'Camera not allowed here. Open the reader in your browser, or choose a photo.' : 'No camera available. Choose a photo instead.');
+}
+function stopCam() {
+  cam.on = false; if (cam.stream) cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; $('cam').hidden = true;
+}
+async function setZoom(z) {
+  cam.z = z; $('zoom').textContent = z + '×';
+  if (cam.hw) { try { await cam.track.applyConstraints({ advanced: [{ zoom: Math.max(cam.zmin, Math.min(cam.zmax, z)) }] }); vid.style.transform = ''; return; } catch (e) { cam.hw = false; } }
+  vid.style.transform = `scale(${z})`;
+}
+$('zoom').addEventListener('click', () => { const zs = [1, 1.5, 2, 3]; setZoom(zs[(zs.indexOf(cam.z) + 1) % zs.length]); cam.hist = []; });
+$('torch').addEventListener('click', async () => { const on = $('torch').getAttribute('aria-pressed') !== 'true'; try { await cam.track.applyConstraints({ advanced: [{ torch: on }] }); $('torch').setAttribute('aria-pressed', on); } catch (e) {} });
+$('camstop').addEventListener('click', () => { stopCam(); if (!img) $('empty').hidden = false; else { cv.hidden = false; $('legend').hidden = false; $('out').hidden = !res; } });
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && cam.on) $('camstop').click(); });
+function grab() { // crop the guide area (plus margin) out of the full-resolution video frame
+  const vw = vid.videoWidth, vh = vid.videoHeight; if (!vw) return null;
+  const r = guideRect(), sx = vw / r.W, sy = vh / r.H, dz = cam.hw ? 1 : cam.z;
+  const toV = (x, y) => ({ x: vw / 2 + (x - r.W / 2) * sx / dz, y: vh / 2 + (y - r.H / 2) * sy / dz });
+  const a = toV(r.x - r.w * 0.04, r.y - r.h * 0.35), b = toV(r.x + r.w * 1.04, r.y + r.h * 1.35);
+  const x0 = Math.max(0, a.x), y0 = Math.max(0, a.y), cw = Math.min(vw, b.x) - x0, ch = Math.min(vh, b.y) - y0;
+  const k = Math.min(1, 1800 / cw); work.width = Math.round(cw * k); work.height = Math.round(ch * k);
+  wctx.drawImage(vid, x0, y0, cw, ch, 0, 0, work.width, work.height);
+  const px = wctx.getImageData(0, 0, work.width, work.height), d = new Uint8Array(work.width * work.height);
+  for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px.data[i] * 77 + px.data[i + 1] * 150 + px.data[i + 2] * 29) >> 8;
+  return { w: work.width, h: work.height, d, bitmap: px };
+}
+function loop() {
+  if (!cam.on) return;
+  setTimeout(() => {
+    if (!cam.on) return;
+    const im = grab(); if (!im) return loop();
+    cam.tick++;
+    const now = performance.now();
+    // until a code is found, also try the other deck formats now and then
+    const f = cam.fmt || (cam.tick % 2 ? (res && res.format) || SHEET_FMT : active[(cam.tick >> 1) % active.length]);
+    const r = Scanner.scan(im, f, { maxHits: 6 });
+    cam.hist = cam.hist.filter(h => now - h.t < 4000);
+    if (r.decoded.length) {
+      cam.fmt = f;
+      r.decoded.forEach(x => cam.hist.push({ ...x, t: now }));
+      if (!cam.best || r.decoded.length >= cam.best.r.decoded.length) cam.best = { im, r };
+    }
+    let state = r.hits.length ? 'seen' : '';
+    if (cam.hist.length >= 3) {
+      const c = Scanner.combine(cam.hist), key = c.order.join(',');
+      cam.stable = key === cam.lastOrder ? cam.stable + 1 : 0; cam.lastOrder = key;
+      state = 'ok';
+      hint(`${c.order.length} cards · ${c.conf.toFixed(0)}% · hold still`, true);
+      if (c.conf >= 90 && c.kept.length >= 8 && cam.stable >= 2 && c.order.length >= 5) return finish(c);
+    } else hint(r.hits.length ? 'Code seen · hold still' : 'Fit the deck edge in the frame');
+    drawGuide(state); loop();
+  }, 60);
+}
+function finish(c) {
+  stopCam(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+  const b = cam.best; expected = null; reversed = false;
+  img = b.im; cv.width = img.w; cv.height = img.h; cv.hidden = false; $('legend').hidden = false;
+  res = { format: cam.fmt, hits: b.r.hits, lines: b.r.lines, decoded: b.r.decoded, fails: {}, order: c.order, conf: c.conf };
+  render();
+}
+$('sample').addEventListener('click', () => { load(makeSample()); run(); });
+$('rev').addEventListener('click', () => { reversed = !reversed; $('rev').setAttribute('aria-pressed', reversed); $('rev').textContent = reversed ? 'Top to bottom' : 'Bottom to top'; render(); });
+$('copy').addEventListener('click', async () => {
+  const f = res.format, o = reversed ? res.order.slice().reverse() : res.order;
+  try { await navigator.clipboard.writeText(o.map(i => f.faces[i % f.n]).join(' ')); $('copy').textContent = 'Copied'; } catch (e) { $('copy').textContent = 'Copy failed'; }
+  setTimeout(() => $('copy').textContent = 'Copy order', 1600);
+});
+window.__deck = { makeSample, load, run, get res() { return res; }, get expected() { return expected; }, sheetPdf: () => Array.from(sheetPdf()) };
+}
+</script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+</body>
+</html>

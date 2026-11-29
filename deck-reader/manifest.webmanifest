@@ -1,0 +1,16 @@
+{
+  "name": "Deck Reader",
+  "short_name": "Deck Reader",
+  "description": "Reads the order of a marked card deck from its edge.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#cdbfa8",
+  "theme_color": "#cdbfa8",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

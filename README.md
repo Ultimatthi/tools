@@ -6,6 +6,7 @@ Kleine Browser-Tools und Experimente. Jedes Tool liegt in einem eigenen Ordner u
 | --- | --- |
 | [Stockfish Hand und Brain](stockfish-hand-und-brain/) | Hand-und-Brain-Schach mit Stockfish als „Brain“: Die Engine sagt die Figur an, du ziehst sie am echten Brett. Mit den Varianten Klassisch, Atomic und Dreischach. |
 | [Palabras](palabras/) | Spanisch-Vokabeltrainer. |
+| [Deck Reader](deck-reader/) | Liest die Reihenfolge eines am Rand markierten Kartendecks, per Live-Kamera oder Foto. Als App auf dem Home-Bildschirm installierbar, läuft auch offline. |
 
 ## Lokal starten
 
