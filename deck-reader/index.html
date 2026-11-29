@@ -49,6 +49,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .scanner{background:#111;color:#f1ece4}.scanner .wrap{max-width:none;padding:0}.scanner .stage{border-radius:0;background:#000;min-height:100vh;min-height:100dvh}
 .scanner .cam{align-self:center}.done{text-align:center;padding:22vh 24px 0}.done b{display:block;font-size:34px;letter-spacing:-.02em}.done p{margin:12px auto 26px;max-width:22em;font-size:17px;opacity:.85}.done .cbtn{display:block;margin:18px auto 0;background:#2b2a2e}
 .plain{margin:16px 0 0;padding-left:2.2em;columns:2 9em;font-size:17px;font-weight:600;line-height:1.7}.plain li.r{color:var(--wine)}.plain i{font-weight:400;font-size:13px;color:var(--soft)}
+.ver{position:fixed;right:8px;bottom:6px;font-size:11px;color:rgba(255,255,255,.45);z-index:3}
 .pasterow{display:flex;gap:10px;margin:0 0 22px}.pasterow .pastebox{flex:1;margin:0;width:auto}.pasterow .pill{height:44px;padding:0 20px;font-size:15px;flex:none}
 .note{position:relative;z-index:2}
 .hint{z-index:1;position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:7px 14px;border-radius:18px;font-size:14px;font-weight:600;white-space:nowrap}
@@ -97,6 +98,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
+      <div class="ver sa" id="ver">v10</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -759,7 +761,9 @@ async function startCam() {
   vid.srcObject = cam.stream; await vid.play().catch(() => {});
   $('empty').hidden = true; cv.hidden = true; $('legend').hidden = true; $('out').hidden = true; $('cam').hidden = false;
   Object.assign(cam, { on: true, z: 1, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, vert: false }); manualTurn = false; setZoom(1);
-  hint('Fit the deck edge in the frame'); drawGuide(); setTimeout(loop, 2000); // first photo after 2 s, then about one per second
+  drawGuide(); // first photo after 2 s (time to aim and focus), then about one per second
+  hint('Aim at the deck edge · 2', false); setTimeout(() => cam.on && hint('Aim at the deck edge · 1', false), 1000);
+  setTimeout(() => { if (cam.on) { hint('Reading…', false); loop(); } }, 2000);
 }
 function camFail(e) {
   if (STANDALONE) { $('stage').hidden = true; $('nocam').hidden = false; return; }
@@ -900,6 +904,6 @@ $('list').addEventListener('click', () => { const p = $('plain'); p.hidden = !p.
 window.__deck = { cam, makeSample, load, run, get res() { return res; }, get expected() { return expected; }, sheetPdf: () => Array.from(sheetPdf()) };
 }
 </script>
-<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+<script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {}); const had = !!navigator.serviceWorker.controller; let re = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!re && had) { re = true; location.reload(); } }); }</script>
 </body>
 </html>
