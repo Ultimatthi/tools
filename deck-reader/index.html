@@ -45,8 +45,11 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .cam video{display:block;width:100%;height:auto;transform-origin:50% 50%}
 .cam canvas{position:absolute;inset:0;width:100%;height:100%}
 .vres{position:absolute;right:10px;top:54px;color:rgba(255,255,255,.7);font-size:11px;z-index:1}
-.pastebox{display:block;margin:16px auto 0;width:min(100%,280px);height:44px;border-radius:22px;border:1.5px dashed var(--line);background:transparent;text-align:center;font:inherit;font-size:16px;color:var(--ink)}.pastebox::placeholder{color:var(--soft)}
-.handoff{font-size:14px;color:var(--soft);margin:14px 0 0}.handoff a{color:inherit}
+.pastebox{display:block;height:44px;border-radius:22px;border:1.5px dashed var(--line);background:transparent;text-align:center;font:inherit;font-size:16px;color:var(--ink)}.pastebox::placeholder{color:var(--soft)}
+.scanner{background:#111;color:#f1ece4}.scanner .wrap{max-width:none;padding:0}.scanner .stage{border-radius:0;background:#000;min-height:100vh;min-height:100dvh}
+.scanner .cam{align-self:center}.done{text-align:center;padding:22vh 24px 0}.done b{display:block;font-size:34px;letter-spacing:-.02em}.done p{margin:12px auto 26px;max-width:22em;font-size:17px;opacity:.85}.done .cbtn{display:block;margin:18px auto 0;background:#2b2a2e}
+.pasterow{display:flex;gap:10px;margin:0 0 22px}.pasterow .pastebox{flex:1;margin:0;width:auto}.pasterow .pill{height:44px;padding:0 20px;font-size:15px;flex:none}
+.note{position:relative;z-index:2}
 .hint{z-index:1;position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:7px 14px;border-radius:18px;font-size:14px;font-weight:600;white-space:nowrap}
 .hint.ok{background:rgba(26,120,60,.85)}
 .camctl{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;gap:10px}
@@ -76,38 +79,28 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 </head>
 <body>
 <div class="wrap">
-  <header>
+  <header class="art">
     <div class="acts">
       <button class="ghost" id="sample" type="button">Example</button>
+      <label class="ghost" for="file" title="Upload photo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>Photo<input id="file" type="file" accept="image/*" aria-label="Upload photo"></label>
       <button class="ghost" id="sheet" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="lg">Tracing sheet</span><span class="sm">Sheet</span></button>
-      <label class="ghost" for="file" title="Choose photo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>Photo<input id="file" type="file" accept="image/*" aria-label="Choose photo"></label>
-      <button class="round sa" id="live2" type="button" title="Live scan" aria-label="Live scan" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><path d="M8 12h8"/></svg></button>
-      <label class="round art" for="file3" title="Take photo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><input id="file3" type="file" accept="image/*" capture="environment" aria-label="Take photo"></label>
     </div>
   </header>
+  <div class="pasterow art">
+    <input class="pastebox" id="pastebox" type="text" inputmode="text" autocomplete="off" placeholder="Paste scan result" aria-label="Paste scan result">
+    <a class="pill" id="liveLink" href="https://ultimatthi.github.io/tools/deck-reader/" target="_blank" rel="noopener">Scanner ↗</a>
+  </div>
   <p class="note" id="dlnote" hidden></p>
-  <div class="stage" id="stage">
-    <div class="empty" id="empty"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
-      <p>Hold the phone sideways at the marked deck edge.</p>
-      <button class="pill sa" id="live" type="button" hidden>Live scan</button>
-      <a class="pill art" id="liveLink" href="https://ultimatthi.github.io/tools/deck-reader/?from=claude" target="_blank" rel="noopener">Live scan ↗</a>
-      <label class="link" for="file4">Take photo<input id="file4" type="file" accept="image/*" capture="environment" aria-label="Take photo"></label>
-      <label class="link" for="file2">or choose from gallery<input id="file2" type="file" accept="image/*" aria-label="Choose photo"></label>
-      <small>You can also drop or paste a photo here</small>
-      <input class="pastebox art" id="pastebox" type="text" inputmode="text" autocomplete="off" placeholder="Paste live-scan result" aria-label="Paste live-scan result">
-      <p class="ext" id="ext">Nothing opens in the Claude app? <a href="https://claude.ai/artifact/2WaKaexXcds3HnBTHb5SGH" target="_blank" rel="noopener">Open in browser</a></p>
-    </div>
+  <div class="stage" id="stage" hidden>
+    <div id="empty" hidden></div>
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="vres" id="vres"></div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
         <button class="cbtn" id="torch" type="button" hidden aria-pressed="false">Light</button>
-        <button class="cbtn" id="snap" type="button">Capture</button>
         <button class="cbtn" id="turn" type="button" aria-label="Turn frame">⟳</button>
-        <button class="cbtn" id="camstop" type="button">Cancel</button>
       </div>
     </div>
     <canvas id="cv" hidden></canvas>
@@ -121,9 +114,17 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="tools" id="tools">
       <button class="ghost" id="rev" type="button" aria-pressed="false">Bottom to top</button>
       <button class="ghost" id="copy" type="button">Copy order</button>
-      <button class="pill" id="back" type="button" hidden>Send to Claude ↩</button>
     </div>
-    <p class="handoff" id="handoff" hidden>Copied. Switch to the Claude app and paste it into the reader’s field <b>Paste live-scan result</b>. <a id="webBack" href="#">Or open it on the web</a></p>
+  </section>
+  <section class="done sa" id="done" hidden aria-live="polite">
+    <b id="doneN"></b>
+    <p id="doneMsg"></p>
+    <button class="pill" id="doneCopy" type="button" hidden>Copy result</button>
+    <button class="cbtn" id="again" type="button">Scan again</button>
+  </section>
+  <section class="done sa" id="nocam" hidden>
+    <p>The live camera is not available here.</p>
+    <label class="pill" for="file4">Take photo<input id="file4" type="file" accept="image/*" capture="environment" aria-label="Take photo"></label>
   </section>
 </div>
 <script>const STANDALONE=true;</script>
@@ -544,6 +545,7 @@ const tile = (fc, cls, n) => { const c = face(fc);
   return `<li class="${c.red ? 'r ' : ''}${c.j ? 'j ' : ''}${cls}">${n ? `<span class="n">${n}</span>` : ''}<span>${c.r}${c.s ? `<span class="s">${c.s}</span>` : ''}</span></li>`; };
 
 function render() {
+  if (STANDALONE) return showDone();
   overlay();
   $('out').hidden = false;
   if (!res || !res.order) {
@@ -561,7 +563,6 @@ function render() {
   $('missWrap').hidden = !missing.length;
   $('miss').innerHTML = missing.map(i => tile(f.faces[i], 'miss')).join('');
   $('tools').hidden = false;
-  $('back').hidden = !fromClaude;
 }
 
 // Example photo: generated, shuffled deck edge
@@ -701,12 +702,9 @@ async function useFile(file) {
 }
 const pick = e => { const f = [...(e.target.files || [])][0]; useFile(f); e.target.value = ''; };
 $('file').addEventListener('change', pick);
-$('file2').addEventListener('change', pick);
 // standalone (own web page): live camera works; inside Claude the camera is blocked, so link out instead
 document.querySelectorAll(STANDALONE ? '.art' : '.sa').forEach(e => e.hidden = true);
 document.querySelectorAll(STANDALONE ? '.sa' : '.art').forEach(e => e.hidden = false);
-if (STANDALONE) { $('ext').remove(); $('live').addEventListener('click', startCam); $('live2').addEventListener('click', startCam); }
-$('file3').addEventListener('change', pick);
 $('file4').addEventListener('change', pick);
 const stage = $('stage');
 // drops anywhere on the page land here, so the surrounding app does not take the file
@@ -739,6 +737,7 @@ function drawGuide(state) {
 }
 function hint(t, ok) { $('hint').textContent = t; $('hint').classList.toggle('ok', !!ok); }
 async function startCam() {
+  $('stage').hidden = false; $('done').hidden = true; $('nocam').hidden = true;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return camFail();
   try {
     cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
@@ -754,13 +753,14 @@ async function startCam() {
   for (const [k, v] of Object.entries(adv)) { try { await cam.track.applyConstraints({ advanced: [{ [k]: v }] }); } catch (e) {} }
   cam.hw = !!caps.zoom; cam.zmax = caps.zoom ? Math.min(caps.zoom.max, 4) : 3; cam.zmin = caps.zoom ? caps.zoom.min : 1;
   $('torch').hidden = !caps.torch;
+  if (caps.torch) { try { await cam.track.applyConstraints({ advanced: [{ torch: true }] }); $('torch').setAttribute('aria-pressed', true); } catch (e) {} }
   vid.srcObject = cam.stream; await vid.play().catch(() => {});
   $('empty').hidden = true; cv.hidden = true; $('legend').hidden = true; $('out').hidden = true; $('cam').hidden = false;
   Object.assign(cam, { lastSnap: performance.now() - 1500, on: true, z: 1, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, vert: false }); manualTurn = false; setZoom(1);
   hint('Fit the deck edge in the frame'); drawGuide(); loop();
 }
 function camFail(e) {
-  if (STANDALONE) { note('Live camera not available, opening the camera for a photo instead.'); try { $('file4').click(); } catch (x) {} return; }
+  if (STANDALONE) { $('stage').hidden = true; $('nocam').hidden = false; return; }
   note(e && e.name === 'NotAllowedError' ? 'Camera not allowed here. Open the reader in your browser, or choose a photo.' : 'No camera available. Choose a photo instead.');
 }
 function stopCam() {
@@ -784,9 +784,8 @@ addEventListener('deviceorientation', e => {
 });
 addEventListener('resize', () => { if (cam.on) { if (!manualTurn) cam.vert = false; drawGuide(); } });
 $('turn').addEventListener('click', () => { manualTurn = true; cam.vert = !cam.vert; cam.hist = []; drawGuide(); });
-$('camstop').addEventListener('click', () => { stopCam(); if (!img) $('empty').hidden = false; else { cv.hidden = false; $('legend').hidden = false; $('out').hidden = !res; } });
 
-document.addEventListener('visibilitychange', () => { if (document.hidden && cam.on) $('camstop').click(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && cam.on) stopCam(); else if (!document.hidden && STANDALONE && !cam.on && $('done').hidden && $('nocam').hidden) startCam(); });
 function grab() { // crop the guide area (plus margin) out of the full-resolution video frame
   const vw = vid.videoWidth, vh = vid.videoHeight; if (!vw) return null;
   const r = guideRect(), sx = vw / r.W, sy = vh / r.H, dz = cam.hw ? 1 : cam.z;
@@ -805,7 +804,6 @@ function loop() {
   setTimeout(() => {
     if (!cam.on) return;
     const im = grab(); if (!im) return loop();
-    $('vres').textContent = vid.videoWidth + '×' + vid.videoHeight;
     cam.tick++;
     const now = performance.now();
     // until a code is found, also try the other deck formats now and then
@@ -865,7 +863,6 @@ async function snap(force) {
   }
   return false;
 }
-$('snap').addEventListener('click', () => { if (cam.on) snap(true); });
 function finish(c, full) {
   stopCam(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
   const b = cam.best; expected = null; reversed = false;
@@ -875,7 +872,6 @@ function finish(c, full) {
 }
 // ---------- Hand-over between the live scan page and the artifact: the order travels in the link (#deck-…) ----------
 const ARTIFACT_URL = 'https://claude.ai/artifact/2WaKaexXcds3HnBTHb5SGH';
-const fromClaude = STANDALONE && /[?&]from=claude/.test(location.search);
 function deckHash(r) { // only letters, digits and hyphens survive in an artifact link
   return 'deck-' + r.format.id.toString(36) + '-' + Math.round(r.conf).toString(36) + '-' + r.order.map(i => i.toString(36).padStart(2, '0')).join('');
 }
@@ -889,12 +885,21 @@ function readHash(h) {
   render(); return true;
 }
 if (!STANDALONE) { readHash(); addEventListener('hashchange', readHash); }
-$('back').addEventListener('click', async () => {
-  if (!res || !res.order) return;
-  const code = deckHash(res); $('webBack').href = ARTIFACT_URL + '#' + code;
-  try { await navigator.clipboard.writeText(code); $('handoff').hidden = false; $('back').textContent = 'Copied ✓'; }
-  catch (e) { location.href = ARTIFACT_URL + '#' + code; }
+else { document.body.classList.add('scanner'); startCam(); }
+// scanner: result straight into the clipboard for the artifact
+async function showDone() {
+  $('out').hidden = true; $('stage').hidden = true; $('legend').hidden = true; $('nocam').hidden = true; $('done').hidden = false; $('doneCopy').hidden = true;
+  if (!res || !res.order || !res.order.length) { $('doneN').textContent = 'No code found'; $('doneMsg').textContent = 'Closer, more light, hold still.'; return; }
+  $('doneN').textContent = `${res.order.length} cards · ${Math.round(res.conf)}%`;
+  const code = deckHash(res);
+  try { await navigator.clipboard.writeText(code); $('doneMsg').textContent = 'Copied to the clipboard. You can close the scanner and paste it in Claude.'; }
+  catch (e) { $('doneMsg').textContent = 'Tap to copy the result for Claude.'; $('doneCopy').hidden = false; }
+}
+$('doneCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(deckHash(res)); $('doneCopy').hidden = true; $('doneMsg').textContent = 'Copied to the clipboard. You can close the scanner and paste it in Claude.'; }
+  catch (e) { $('doneMsg').textContent = deckHash(res); }
 });
+$('again').addEventListener('click', () => { $('done').hidden = true; startCam(); });
 // artifact: take a pasted live-scan result
 const takeCode = t => { const m = /deck-[0-9a-z]+-[0-9a-z]+-(?:[0-9a-z]{2})+/.exec(t || ''); if (!m) return false; return readHash('#' + m[0]); };
 $('pastebox').addEventListener('input', e => { if (takeCode(e.target.value)) e.target.value = ''; });
