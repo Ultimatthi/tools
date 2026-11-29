@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PBN to Claude</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<meta name="theme-color" content="#cdbfa8">
+<style>
+:root{--bg:#cdbfa8;--ink:#2a211a;--soft:#6b5d4c;--line:#b1a28a;--panel:#efe7da;--wine:#8c1d32;color-scheme:light}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:460px;margin:0 auto;padding:18vh 18px 40px;text-align:center}
+.card{background:var(--panel);border-radius:16px;padding:26px 20px}
+b{display:block;font-size:28px;letter-spacing:-.02em}
+p{margin:10px auto 22px;max-width:22em;color:var(--soft)}
+.pill{display:inline-flex;align-items:center;justify-content:center;position:relative;height:52px;padding:0 28px;border-radius:26px;border:0;background:var(--wine);color:#fff;font:inherit;font-weight:700;cursor:pointer}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.ghost{display:inline-block;margin-top:14px;height:44px;padding:0 18px;border-radius:22px;border:1.5px solid var(--line);background:transparent;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
+.bad{color:var(--wine)}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card">
+  <b id="h">PBN to Claude</b>
+  <p id="msg">Pick a .pbn file. Its boards are copied to the clipboard, ready to paste into the Bridge Dealing artifact.</p>
+  <label class="pill" id="pickL" for="pick">Choose PBN file<input id="pick" type="file" accept=".pbn,.txt,text/plain,application/octet-stream"></label>
+  <button class="pill" id="copy" type="button" hidden>Copy boards</button><br>
+  <button class="ghost" id="again" type="button" hidden>Another file</button>
+</div></div>
+<script>
+const $ = id => document.getElementById(id);
+let text = '';
+// Keep only what dealing needs, so the paste stays short.
+function compact(txt, name) {
+  const keep = /^(Board|Dealer|Vulnerable|Deal)$/, out = ['% file: ' + name];
+  let n = 0;
+  for (const m of txt.matchAll(/\[(\w+)\s+"([^"]*)"\]/g)) if (keep.test(m[1])) { out.push(`[${m[1]} "${m[2]}"]`); if (m[1] === 'Deal') n++; }
+  return { s: out.join('\n'), n };
+}
+async function copy() {
+  try { await navigator.clipboard.writeText(text); done(true); }
+  catch (e) { $('copy').hidden = false; $('msg').textContent = 'Tap the button to copy.'; }
+}
+function done() {
+  $('copy').hidden = true; $('again').hidden = false; $('pickL').hidden = true;
+  $('h').textContent = 'Copied';
+  $('msg').textContent = 'Go back to Claude and paste it into the field "Paste scan result or PBN".';
+}
+$('pick').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const { s, n } = compact(await f.text(), f.name);
+  if (!n) { $('msg').innerHTML = '<span class="bad">No boards with a Deal found in this file.</span>'; return; }
+  text = s; $('h').textContent = `${n} boards`; copy();
+});
+$('copy').addEventListener('click', copy);
+$('again').addEventListener('click', () => { $('again').hidden = true; $('pickL').hidden = false; $('h').textContent = 'PBN to Claude'; $('msg').textContent = 'Pick a .pbn file.'; });
+</script>
+</body>
+</html>
