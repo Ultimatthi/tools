@@ -45,6 +45,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .cam video{display:block;width:100%;height:auto;transform-origin:50% 50%}
 .cam canvas{position:absolute;inset:0;width:100%;height:100%}
 .vres{position:absolute;right:10px;top:54px;color:rgba(255,255,255,.7);font-size:11px;z-index:1}
+.pastebox{display:block;margin:16px auto 0;width:min(100%,280px);height:44px;border-radius:22px;border:1.5px dashed var(--line);background:transparent;text-align:center;font:inherit;font-size:16px;color:var(--ink)}.pastebox::placeholder{color:var(--soft)}
+.handoff{font-size:14px;color:var(--soft);margin:14px 0 0}.handoff a{color:inherit}
 .hint{z-index:1;position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:7px 14px;border-radius:18px;font-size:14px;font-weight:600;white-space:nowrap}
 .hint.ok{background:rgba(26,120,60,.85)}
 .camctl{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;gap:10px}
@@ -92,6 +94,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
       <label class="link" for="file4">Take photo<input id="file4" type="file" accept="image/*" capture="environment" aria-label="Take photo"></label>
       <label class="link" for="file2">or choose from gallery<input id="file2" type="file" accept="image/*" aria-label="Choose photo"></label>
       <small>You can also drop or paste a photo here</small>
+      <input class="pastebox art" id="pastebox" type="text" inputmode="text" autocomplete="off" placeholder="Paste live-scan result" aria-label="Paste live-scan result">
       <p class="ext" id="ext">Nothing opens in the Claude app? <a href="https://claude.ai/artifact/2WaKaexXcds3HnBTHb5SGH" target="_blank" rel="noopener">Open in browser</a></p>
     </div>
     <div class="cam" id="cam" hidden>
@@ -118,8 +121,9 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="tools" id="tools">
       <button class="ghost" id="rev" type="button" aria-pressed="false">Bottom to top</button>
       <button class="ghost" id="copy" type="button">Copy order</button>
-      <a class="pill" id="back" hidden>Back to Claude ↩</a>
+      <button class="pill" id="back" type="button" hidden>Send to Claude ↩</button>
     </div>
+    <p class="handoff" id="handoff" hidden>Copied. Switch to the Claude app and paste it into the reader’s field <b>Paste live-scan result</b>. <a id="webBack" href="#">Or open it on the web</a></p>
   </section>
 </div>
 <script>const STANDALONE=true;</script>
@@ -875,8 +879,8 @@ const fromClaude = STANDALONE && /[?&]from=claude/.test(location.search);
 function deckHash(r) { // only letters, digits and hyphens survive in an artifact link
   return 'deck-' + r.format.id.toString(36) + '-' + Math.round(r.conf).toString(36) + '-' + r.order.map(i => i.toString(36).padStart(2, '0')).join('');
 }
-function readHash() {
-  const m = /^#deck-([0-9a-z]+)-([0-9a-z]+)-((?:[0-9a-z]{2})+)$/.exec(location.hash); if (!m) return false;
+function readHash(h) {
+  const m = /^#deck-([0-9a-z]+)-([0-9a-z]+)-((?:[0-9a-z]{2})+)$/.exec(typeof h === 'string' ? h : location.hash); if (!m) return false;
   const f = formats.find(x => x.id === parseInt(m[1], 36)); if (!f) return false;
   Scanner.prepareFormat(f);
   const order = m[3].match(/../g).map(x => parseInt(x, 36)).filter(i => i < f.idxToCode.length);
@@ -885,7 +889,16 @@ function readHash() {
   render(); return true;
 }
 if (!STANDALONE) { readHash(); addEventListener('hashchange', readHash); }
-$('back').addEventListener('click', e => { e.preventDefault(); if (res && res.order) location.href = ARTIFACT_URL + '#' + deckHash(res); });
+$('back').addEventListener('click', async () => {
+  if (!res || !res.order) return;
+  const code = deckHash(res); $('webBack').href = ARTIFACT_URL + '#' + code;
+  try { await navigator.clipboard.writeText(code); $('handoff').hidden = false; $('back').textContent = 'Copied ✓'; }
+  catch (e) { location.href = ARTIFACT_URL + '#' + code; }
+});
+// artifact: take a pasted live-scan result
+const takeCode = t => { const m = /deck-[0-9a-z]+-[0-9a-z]+-(?:[0-9a-z]{2})+/.exec(t || ''); if (!m) return false; return readHash('#' + m[0]); };
+$('pastebox').addEventListener('input', e => { if (takeCode(e.target.value)) e.target.value = ''; });
+document.addEventListener('paste', e => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t && takeCode(t)) e.preventDefault(); });
 $('sample').addEventListener('click', () => { load(makeSample()); run(); });
 $('rev').addEventListener('click', () => { reversed = !reversed; $('rev').setAttribute('aria-pressed', reversed); $('rev').textContent = reversed ? 'Top to bottom' : 'Bottom to top'; render(); });
 $('copy').addEventListener('click', async () => {
