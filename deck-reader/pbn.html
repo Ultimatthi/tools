@@ -56,5 +56,6 @@ $('pick').addEventListener('change', async e => {
 $('copy').addEventListener('click', copy);
 $('again').addEventListener('click', () => { $('again').hidden = true; $('pickL').hidden = false; $('h').textContent = 'PBN to Claude'; $('msg').textContent = 'Pick a .pbn file.'; });
 </script>
+<script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {}); const had = !!navigator.serviceWorker.controller; let re = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!re && had) { re = true; location.reload(); } }); }</script>
 </body>
 </html>
