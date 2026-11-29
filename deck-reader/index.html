@@ -76,13 +76,17 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .note{color:var(--wine);font-size:14px;margin:-12px 0 14px;text-align:right}
 .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:10px}.legend span::before{content:"";display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
 .blk{background:var(--panel);border-radius:16px;padding:10px 12px 12px;margin:0 0 10px}
-.blk h2{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+.blk h2{position:relative;display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
 .blk .row{display:flex;gap:8px;flex-wrap:wrap}.blk .row .ghost{flex:1 1 auto;color:var(--ink);justify-content:center;height:40px;padding:0 12px;font-size:14px;text-decoration:none}
 .blk .pastebox{width:100%;height:40px;margin:8px 0 0}
 .info{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.blk .note{margin:6px 0 0;text-align:left}
 .sum{display:flex;align-items:baseline;gap:10px;font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}.sum .bad{color:var(--wine)}
 .linkbtn{border:0;background:none;padding:0 2px;font-size:13px;font-weight:600;text-decoration:underline;color:var(--ink)}
 .hidepeek .peek{display:none!important}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) 7.5em;gap:8px}.prow .pastebox{margin:0;height:40px;width:100%}.prow .ghost{height:40px;justify-content:center;padding:0 10px;font-size:14px;text-decoration:none;color:var(--ink)}
+.binfo{display:block;text-align:center;font-size:12px;color:var(--soft);margin-top:-4px}
+.cnt{margin:2px 0 0;text-align:center;font-size:13px;font-weight:700;color:var(--soft);font-variant-numeric:tabular-nums;min-height:1.2em}
+
 .dealbar{display:flex;gap:8px;align-items:center}
 .bsel{flex:1;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;column-gap:8px;line-height:1.2}.bsel select{border:0;background:transparent;font:inherit;font-size:19px;font-weight:700;color:var(--ink);text-align:center;text-align-last:center;padding:0 4px;appearance:none;-webkit-appearance:none;cursor:pointer}
 .bsel small{font-size:12px;color:var(--soft)}
@@ -95,7 +99,6 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .mid{position:absolute;inset:24%;display:grid;place-items:center;text-align:center}
 .arrow{position:absolute;inset:0;width:100%;height:100%;fill:var(--ink);opacity:.12}
 .arrow.on{opacity:.9}
-.cnt{position:relative;font-size:12px;font-weight:700;color:var(--soft);font-variant-numeric:tabular-nums;background:var(--panel);padding:1px 6px;border-radius:8px}
 .dmsg{text-align:center;margin:2px 0 8px;color:var(--soft);font-size:13px;min-height:1.3em}.dmsg.bad{color:var(--wine)}
 .dctl{display:grid;grid-template-columns:52px minmax(0,150px) 52px;gap:14px;justify-content:center;align-items:center}.dctl .pill{height:52px;font-size:16px;padding:0 12px}
 .rbtn{width:52px;height:52px;border-radius:50%;border:1.5px solid var(--line);background:transparent;font-size:26px;font-weight:600;display:grid;place-items:center;padding:0 0 3px}.rbtn:hover{border-color:var(--ink)}
@@ -107,34 +110,31 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 <body>
 <div class="wrap">
   <section class="blk art" id="setup">
-    <h2>Setup<span class="info" id="pbnInfo">No PBN file loaded</span></h2>
-    <div class="row">
-      <label class="ghost" for="pbnFile" title="Load PBN file"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></svg>PBN<input id="pbnFile" type="file" accept=".pbn,.txt,text/plain" aria-label="Load PBN file"></label>
+    <h2>PBN<span class="info" id="pbnInfo">No PBN file loaded</span></h2>
+    <div class="prow">
+      <input class="pastebox" id="pbnbox" type="text" inputmode="text" autocomplete="off" placeholder="Paste PBN" aria-label="Paste PBN">
       <a class="ghost" id="pbnLink" href="https://ultimatthi.github.io/tools/deck-reader/pbn.html" target="_blank" rel="noopener">PBN ↗</a>
-      <button class="ghost" id="sheet" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="lg">Tracing sheet</span><span class="sm">Sheet</span></button>
     </div>
-    <p class="note" id="dlnote" hidden></p>
   </section>
   <section class="blk art" id="deckBlk">
     <h2>Deck<span class="sum"><span id="deckSum">No deck yet</span><button class="linkbtn" id="peekBtn" type="button" hidden aria-expanded="false">Show scan</button></span></h2>
-    <div class="row">
-      <button class="ghost" id="sample" type="button">Example</button>
-      <label class="ghost" for="file" title="Upload photo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>Photo<input id="file" type="file" accept="image/*" aria-label="Upload photo"></label>
+    <div class="prow">
+      <input class="pastebox" id="pastebox" type="text" inputmode="text" autocomplete="off" placeholder="Paste scan result" aria-label="Paste scan result">
       <a class="ghost" id="liveLink" href="https://ultimatthi.github.io/tools/deck-reader/" target="_blank" rel="noopener">Scanner ↗</a>
     </div>
-    <input class="pastebox" id="pastebox" type="text" inputmode="text" autocomplete="off" placeholder="Paste scan result or PBN" aria-label="Paste scan result or PBN">
   </section>
   <section class="blk deal art" id="deal">
-    <h2>Deal</h2>
-    <div class="dealbar">
+        <div class="dealbar">
       <button class="ghost sq" id="bPrev" type="button" aria-label="Previous board">‹</button>
-      <div class="bsel"><select id="board" aria-label="Board"></select><small id="bInfo"></small></div>
+      <div class="bsel"><select id="board" aria-label="Board"></select></div>
       <button class="ghost sq" id="bNext" type="button" aria-label="Next board">›</button>
     </div>
+    <small class="binfo" id="bInfo"></small>
     <div class="table" id="table">
       <span class="seat" data-h="N">N</span><span class="seat" data-h="E">E</span><span class="seat" data-h="S">S</span><span class="seat" data-h="W">W</span>
-      <div class="mid"><svg class="arrow" id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 L80 44 H60 V92 H40 V44 H20 Z"/></svg><span class="cnt" id="dStep"></span></div>
+      <div class="mid"><svg class="arrow" id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 L80 44 H60 V92 H40 V44 H20 Z"/></svg></div>
     </div>
+    <p class="cnt" id="dStep"></p>
     <p class="dmsg" id="dMsg"></p>
     <div class="dctl">
       <button class="rbtn" id="dBack" type="button" aria-label="One card back">‹</button>
@@ -143,12 +143,21 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     </div>
     <div class="dctl2"><button class="linkbtn" id="dReset" type="button">Restart</button></div>
   </section>
+  <section class="blk art" id="more">
+    <h2>Extras</h2>
+    <div class="row">
+      <button class="ghost" id="sample" type="button">Example</button>
+      <button class="ghost" id="sheet" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="lg">Tracing sheet</span><span class="sm">Sheet</span></button>
+    </div>
+    <p class="note" id="dlnote" hidden></p>
+    <div hidden><input id="pbnFile" type="file" accept=".pbn,.txt,text/plain" aria-label="Load PBN file"><input id="file" type="file" accept="image/*" aria-label="Upload photo"></div>
+  </section>
   <div class="stage peek" id="stage" hidden>
     <div id="empty" hidden></div>
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v12</div>
+      <div class="ver sa" id="ver">v13</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -598,7 +607,10 @@ function overlay() {
 const tile = (fc, cls, n) => { const c = face(fc);
   return `<li class="${c.red ? 'r ' : ''}${c.j ? 'j ' : ''}${cls}">${n ? `<span class="n">${n}</span>` : ''}<span>${c.r}${c.s ? `<span class="s">${c.s}</span>` : ''}</span></li>`; };
 
+const isJ = (f, i) => f.faces[i % f.n][0] === 'X', noJ = (f, o) => o.filter(i => !isJ(f, i));
+const realCount = (f, o) => new Set(noJ(f, o).map(i => i % f.n)).size;
 function render() {
+  if (res && res.order) res.order = noJ(res.format, res.order);
   if (STANDALONE) return showDone();
   overlay();
   $('out').hidden = false;
@@ -609,7 +621,7 @@ function render() {
   }
   const f = res.format, base = i => i % f.n;
   const order = reversed ? res.order.slice().reverse() : res.order;
-  const seen = new Set(order.map(base)), missing = f.faces.map((_, i) => i).filter(i => !seen.has(i));
+  const seen = new Set(order.map(base)), missing = f.faces.map((_, i) => i).filter(i => !seen.has(i) && f.faces[i][0] !== 'X');
   const conf = res.conf;
   $('st').textContent = `${order.length} cards`;
   $('meta').innerHTML = `${conf.toFixed(0)}% confidence${conf < 70 ? ' · <span class="bad">uncertain</span>' : ''}`;
@@ -626,6 +638,7 @@ function render() {
 function makeSample(o = {}) {
   const f = Scanner.prepareFormat(o.fmt ? formats.find(x => String(x.id) === String(o.fmt)) : SHEET_FMT);
   const order = f.faces.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+  for (let k = order.length - 1; k >= 0; k--) if (f.faces[order[k]][0] === 'X') order.splice(k, 1);
   if (o.count) order.length = o.count;
   if (f.rev) for (let k = 0; k < 3; k++) { const j = Math.random() * order.length | 0; order[j] += f.n; }
   const W = 1600, H = 1000, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
@@ -662,7 +675,7 @@ const SHAPES = { // suit outlines in a 10 x 10 box
 };
 function sheetOps() {
   // A4 portrait, 1:1, two 88 mm columns side by side, ~5 mm printer margins
-  const f = Scanner.prepareFormat(SHEET_FMT), EDGE = f.edgeMM || 63, x0 = (EDGE - f.totalMM) / 2, per = Math.ceil(f.n / 2), markH = 3.2;
+  const f = Scanner.prepareFormat(SHEET_FMT), EDGE = f.edgeMM || 63, x0 = (EDGE - f.totalMM) / 2, real = f.faces.map((fc, i) => i).filter(i => f.faces[i][0] !== 'X'), per = Math.ceil(real.length / 2), markH = 3.2;
   const top = 38, pitch = Math.min(9.4, (288 - top) / (per - 1)), cols = [14.5, 14.5 + EDGE + 13.5];
   const ops = [], T = (x, y, size, s, o = {}) => ops.push({ t: 'text', x, y, size, s, ...o });
   T(6, 11, 4.6, 'Tracing sheet', { bold: true });
@@ -672,8 +685,8 @@ function sheetOps() {
   ops.push({ t: 'rect', x: rx, y: ry, w: 100, h: 1, fill: 0 });
   for (let v = 0; v <= 100; v++) ops.push({ t: 'line', x1: rx + v, y1: ry + 1, x2: rx + v, y2: ry + (v % 10 ? 2 : 3), sw: 0.12 });
   T(rx + 103, ry + 2.6, 2.6, 'Print at 100 %: this bar must measure exactly 100 mm.');
-  f.faces.forEach((fc, i) => {
-    const lx = cols[i < per ? 0 : 1], ly = top + (i % per) * pitch, code = f.idxToCode[i];
+  real.forEach((ci, i) => {
+    const fc = f.faces[ci], lx = cols[i < per ? 0 : 1], ly = top + (i % per) * pitch, code = f.idxToCode[ci];
     const red = fc[1] === 'H' || fc[1] === 'D';
     if (fc[0] === 'X') T(lx - 1.2, ly + 2.5, 2.1, 'JOKER', { anchor: 'end', bold: true });
     else {
@@ -909,9 +922,10 @@ function onResult(r) {
   cam.hist = cam.hist.filter(h => now - h.t < 5000);
   let best = r.order && r.n ? { order: r.order, conf: r.conf, n: r.n } : null;
   if (cam.hist.length >= 2) { const c = Scanner.combine(cam.hist); if (!best || c.conf >= best.conf) best = { order: c.order, conf: c.conf, n: c.kept.length }; }
-  if (best) { hint(`${best.order.length} cards · ${Math.round(best.conf)}%`, best.conf >= 90); drawGuide(best.conf >= 90 ? 'ok' : 'seen'); }
+  const fm = Scanner.prepareFormat(cam.fmt || SHEET_FMT), nReal = best ? realCount(fm, best.order) : 0, full = fm.faces.filter(x => x[0] !== 'X').length;
+  if (best) { hint(`${nReal} / ${full} cards · ${Math.round(best.conf)}%`, best.conf >= 90 && nReal >= full); drawGuide(best.conf >= 90 ? 'ok' : 'seen'); }
   else { hint(r.hits ? 'Code seen · hold still' : 'Fit the deck edge in the frame'); drawGuide(r.hits ? 'seen' : ''); }
-  if (best && best.conf >= 97 && best.n >= 2 && best.order.length >= 5) finish(best);
+  if (best && best.conf >= 97 && best.n >= 2 && nReal >= full) finish(best);
 }
 function finish(b) {
   stopCam(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
@@ -953,7 +967,22 @@ $('again').addEventListener('click', () => { $('done').hidden = true; startCam()
 const takeCode = t => { if (/\[Deal\s+"/.test(t || '')) { loadPbn(t); return true; } const m = /deck-[0-9a-z]+-[0-9a-z]+-(?:[0-9a-z]{2})+/.exec(t || ''); if (!m) return false; return readHash('#' + m[0]); };
 $('pastebox').addEventListener('input', e => { if (takeCode(e.target.value)) e.target.value = ''; });
 document.addEventListener('paste', e => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t && takeCode(t)) e.preventDefault(); });
-$('sample').addEventListener('click', () => { load(makeSample()); run(); });
+// Example boards: four funny deals, built from a rule per card
+function examplePbn() {
+  const R = 'AKQJT98765432', S = 'SHDC', seatsOf = [
+    (r, s) => s,                                     // one suit each
+    (r, s) => Math.floor((r * 4 + s) / 13),          // ranks top down: N all the honours
+    (r, s) => s < 2 ? (s === 0 ? (r < 7 ? 0 : 1) : (r < 6 ? 0 : 1)) : (s === 2 ? (r < 7 ? 2 : 3) : (r < 6 ? 2 : 3)), // two-suiters
+    (r, s) => (s + r) % 4,                           // one of every rank
+  ], meta = [['N', 'None'], ['E', 'NS'], ['S', 'EW'], ['W', 'All']];
+  return seatsOf.map((fn, b) => {
+    const h = [0, 1, 2, 3].map(() => [[], [], [], []]);
+    for (let s = 0; s < 4; s++) for (let r = 0; r < 13; r++) h[fn(r, s)][s].push(R[r]);
+    return `[Board "${b + 1}"]\n[Dealer "${meta[b][0]}"]\n[Vulnerable "${meta[b][1]}"]\n[Deal "N:${h.map(x => x.map(y => y.join('')).join('.')).join(' ')}"]`;
+  }).join('\n\n');
+}
+$('sample').addEventListener('click', () => { loadPbn(examplePbn(), 'Example', true); load(makeSample()); run(); });
+$('pbnbox').addEventListener('input', e => { if (/\[Deal\s+"/.test(e.target.value)) { loadPbn(e.target.value); e.target.value = ''; } });
 
 // ---- PBN dealing ----
 const SEATS = 'NESW', ROT = { N: 0, E: 90, S: 180, W: 270 }, TONE = { N: 880, E: 660, S: 440, W: 550 };
@@ -971,14 +1000,14 @@ function parsePbn(txt) {
     return { ...b, map };
   });
 }
-function loadPbn(txt, name) {
+function loadPbn(txt, name, temp) {
   if (!name) { const m = /^%\s*file:\s*([^\s\[]+)/m.exec(txt); if (m) name = m[1]; }
   const b = parsePbn(txt);
   if (!b.length) { $('pbnInfo').textContent = 'No boards with a Deal found' + (name ? ' in ' + name : ''); return; }
   boards = b;
   $('board').innerHTML = b.map((x, i) => `<option value="${i}">Board ${x.board}</option>`).join('');
   $('pbnInfo').textContent = `${name || 'PBN'} · ${b.length} boards`;
-  try { localStorage.setItem('deckPbn', txt); localStorage.setItem('deckPbnName', name || 'PBN'); } catch (e) {}
+  if (!temp) try { localStorage.setItem('deckPbn', txt); localStorage.setItem('deckPbnName', name || 'PBN'); } catch (e) {}
   prepDeal();
 }
 const dMsg = (t, bad) => { $('dMsg').textContent = t; $('dMsg').classList.toggle('bad', !!bad); };
