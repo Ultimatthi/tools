@@ -157,7 +157,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v13</div>
+      <div class="ver sa" id="ver">v14</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -547,7 +547,32 @@ const Scanner = (() => {
     return res;
   }
 
-  return { prepareFormat, scan, combine, search, decodeHit, merge, revBits, trace, sample };
+  // Box around the code lines found in a small pass, with room for the whole deck around them
+  function roi(hits, w, h) {
+    const mid = hits.map(t => ({ x: t.p.x + t.d.x * t.W / 2, y: t.p.y + t.d.y * t.W / 2 }));
+    const med = a => a.slice().sort((u, v) => u - v)[a.length >> 1];
+    const cx = med(mid.map(q => q.x)), cy = med(mid.map(q => q.y)), R = 0.15 * Math.max(w, h);
+    const near = mid.filter(q => Math.hypot(q.x - cx, q.y - cy) < R);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of near) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+    const m = Math.max(x1 - x0, y1 - y0) * 0.5 + 0.06 * Math.max(w, h);
+    x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w, x1 + m); y1 = Math.min(h, y1 + m);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  // Luma crop of a region, box-averaged down so the longer side is at most maxSide
+  function crop(im, r, maxSide) {
+    const s = Math.min(1, maxSide / Math.max(r.w, r.h)), W = Math.max(1, Math.round(r.w * s)), H = Math.max(1, Math.round(r.h * s)), d = new Uint8Array(W * H), inv = 1 / s;
+    for (let oy = 0; oy < H; oy++) {
+      const ya = Math.min(im.h - 1, Math.floor(r.y + oy * inv)), yb = Math.min(im.h, Math.max(ya + 1, Math.floor(r.y + (oy + 1) * inv)));
+      for (let ox = 0; ox < W; ox++) {
+        const xa = Math.min(im.w - 1, Math.floor(r.x + ox * inv)), xb = Math.min(im.w, Math.max(xa + 1, Math.floor(r.x + (ox + 1) * inv)));
+        let sum = 0; for (let y = ya; y < yb; y++) { const row = y * im.w; for (let x = xa; x < xb; x++) sum += im.d[row + x]; }
+        d[oy * W + ox] = sum / ((yb - ya) * (xb - xa));
+      }
+    }
+    return { w: W, h: H, d, s };
+  }
+  return { prepareFormat, scan, combine, roi, crop, search, decodeHit, merge, revBits, trace, sample };
 })();
 if (typeof module !== 'undefined') module.exports = Scanner;
 </script>
@@ -570,7 +595,7 @@ function load(src) {
   ctx.drawImage(src, 0, 0, cv.width, cv.height);
   const px = ctx.getImageData(0, 0, cv.width, cv.height), d = new Uint8Array(cv.width * cv.height);
   for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px.data[i] * 77 + px.data[i + 1] * 150 + px.data[i + 2] * 29) >> 8;
-  img = { w: cv.width, h: cv.height, d, bitmap: px };
+  img = { w: cv.width, h: cv.height, d, bitmap: px, k, src };
   $('stage').hidden = false; cv.hidden = false; $('empty').hidden = true; $('legend').hidden = false;
 }
 
@@ -578,12 +603,29 @@ function run() {
   if (!img) return;
   $('busy').hidden = false; if (!STANDALONE) $('deckSum').textContent = 'Reading…';
   setTimeout(() => {
-    let best = null;
-    for (const f of active) {
-      const r = Scanner.scan(img, f, { maxHits: 14 });
-      const score = r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01;
-      if (!best || score > best.score) best = { ...r, score };
-      if (r.order && r.conf > 92 && r.decoded.length > 6) break;
+    const scanAll = (mh = 14, fl = active) => {
+      let best = null;
+      for (const f of fl) {
+        const r = Scanner.scan(img, f, { maxHits: mh });
+        const score = r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01;
+        if (!best || score > best.score) best = { ...r, score };
+        if (r.order && r.conf > 92 && r.decoded.length > 6) break;
+      }
+      return best;
+    };
+    let best = scanAll();
+    const full = f => f.faces.filter(x => x[0] !== 'X').length;
+    // Deck small in the photo: read again from a full-resolution crop around the code
+    if (img.k < 1 && best.hits.length && !(best.order && best.conf >= 95 && realCount(best.format, best.order) >= full(best.format))) {
+      const r = Scanner.roi(best.hits, img.w, img.h), k = img.k, src = img.src, prev = img;
+      const sx = r.x / k, sy = r.y / k, sw = r.w / k, sh = r.h / k, s = Math.min(1, 2400 / Math.max(sw, sh));
+      console.log('zoom', JSON.stringify(r), k, s, best.hits.length);
+      if (s > k * 1.3) {
+        const c = document.createElement('canvas'); c.width = Math.round(sw * s); c.height = Math.round(sh * s);
+        c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        load(c); const b2 = scanAll(30, [...new Set([SHEET_FMT, best.format])]);
+        if (b2.score > best.score) best = b2; else load(src);
+      }
     }
     res = best; $('busy').hidden = true; render();
   }, 30);
@@ -608,9 +650,23 @@ const tile = (fc, cls, n) => { const c = face(fc);
   return `<li class="${c.red ? 'r ' : ''}${c.j ? 'j ' : ''}${cls}">${n ? `<span class="n">${n}</span>` : ''}<span>${c.r}${c.s ? `<span class="s">${c.s}</span>` : ''}</span></li>`; };
 
 const isJ = (f, i) => f.faces[i % f.n][0] === 'X', noJ = (f, o) => o.filter(i => !isJ(f, i));
-const realCount = (f, o) => new Set(noJ(f, o).map(i => i % f.n)).size;
+// The deck has no jokers: a card read as a joker is a misread card. Give each one the missing card with the closest code.
+function fixJ(f, o) {
+  const n = f.n || f.faces.length, code = i => (f.idxToCode || f.codes)[i % n], pc = x => { let c = 0; while (x) { c += x & 1; x >>>= 1; } return c; };
+  const seen = new Set(o.filter(i => !isJ(f, i)).map(i => i % n));
+  const miss = f.faces.map((_, i) => i).filter(i => f.faces[i][0] !== 'X' && !seen.has(i));
+  const out = [];
+  for (const i of o) {
+    if (!isJ(f, i)) { out.push(i); continue; }
+    if (!miss.length) continue;
+    let bi = 0; miss.forEach((m, k) => { if (pc(code(m) ^ code(i)) < pc(code(miss[bi]) ^ code(i))) bi = k; });
+    out.push(miss.splice(bi, 1)[0]);
+  }
+  return out;
+}
+const realCount = (f, o) => new Set(fixJ(f, o).map(i => i % (f.n || f.faces.length))).size;
 function render() {
-  if (res && res.order) res.order = noJ(res.format, res.order);
+  if (res && res.order) res.order = fixJ(res.format, res.order);
   if (STANDALONE) return showDone();
   overlay();
   $('out').hidden = false;
@@ -884,16 +940,30 @@ function getWorker() {
   if (worker) return worker;
   const src = $('decksSrc').textContent + '\n' + $('scannerSrc').textContent + `
 onmessage = e => {
-  const { w, h, d, pref } = e.data, im = { w, h, d: new Uint8Array(d) };
-  const list = [DECKS.find(f => f.id === pref) || DECKS[0], ...DECKS.filter(f => !f.ignored && f.id !== pref)];
-  let best = null;
-  for (let k = 0; k < list.length; k++) {
-    const f = list[k], r = Scanner.scan(im, f, { maxHits: 14 });
-    const score = r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01;
-    if (!best || score > best.score) best = { score, fid: f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) };
-    if (k === 0 && r.hits.length) break; // the usual format sees the code: no need to try the others
+  const { w, h, d, pref } = e.data, full = { w, h, d: new Uint8Array(d) };
+  const tryAll = (im, pid, mh = 14) => {
+    const list = [DECKS.find(f => f.id === pid) || DECKS[0], ...DECKS.filter(f => !f.ignored && f.id !== pid)];
+    let best = null;
+    for (let k = 0; k < list.length; k++) {
+      const f = list[k], r = Scanner.scan(im, f, { maxHits: mh });
+      const score = r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01;
+      if (!best || score > best.score) best = { score, f, r };
+      if (k === 0 && r.hits.length) break; // the usual format sees the code: no need to try the others
+    }
+    return best;
+  };
+  const real = (f, o) => new Set((o || []).filter(i => f.faces[i % f.faces.length][0] !== 'X').map(i => i % f.faces.length)).size;
+  const base = Scanner.crop(full, { x: 0, y: 0, w, h }, 2400);
+  let best = tryAll(base, pref), zoom = 1;
+  const r0 = best.r, full52 = best.f.faces.filter(x => x[0] !== 'X').length;
+  // Deck small in the frame: read again from a full-resolution crop around the code
+  if (r0.hits.length && !(r0.order && r0.conf >= 95 && real(best.f, r0.order) >= full52)) {
+    const sc = r0.hits.map(t => ({ p: { x: t.p.x / base.s, y: t.p.y / base.s }, d: t.d, W: t.W / base.s }));
+    const z = Scanner.crop(full, Scanner.roi(sc, w, h), 2400);
+    if (z.s > base.s * 1.3 || z.w * z.h < base.w * base.h * 0.6) { const b2 = tryAll(z, best.f.id, 30); if (b2.score > best.score) { best = b2; zoom = z.s / base.s; } }
   }
-  postMessage(best);
+  const r = best.r;
+  postMessage({ fid: best.f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, zoom, readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) });
 };`;
   worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
   worker.onmessage = e => { wBusy = false; onResult(e.data); };
@@ -905,7 +975,7 @@ async function loop() {
   if (!wBusy) {
     try {
       const src = await still(); if (!cam.on) return;
-      const k = Math.min(1, 2400 / Math.max(src.width, src.height)), c = document.createElement('canvas');
+      const k = Math.min(1, 4096 / Math.max(src.width, src.height)), c = document.createElement('canvas');
       c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
       const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, c.width, c.height);
       const px = g.getImageData(0, 0, c.width, c.height).data, d = new Uint8Array(c.width * c.height);
@@ -1062,7 +1132,7 @@ $('pbnFile').addEventListener('change', e => { const f = e.target.files[0]; if (
 if (!STANDALONE) { document.body.classList.add('hidepeek'); let t = null, n; try { t = localStorage.getItem('deckPbn'); n = localStorage.getItem('deckPbnName'); } catch (e) {} if (t) loadPbn(t, n); else prepDeal(); }
 $('peekBtn').addEventListener('click', () => { const h = document.body.classList.toggle('hidepeek'); $('peekBtn').textContent = h ? 'Show scan' : 'Hide scan'; $('peekBtn').setAttribute('aria-expanded', !h); });
 $('list').addEventListener('click', () => { const p = $('plain'); p.hidden = !p.hidden; $('list').textContent = p.hidden ? 'Show list' : 'Hide list'; $('list').setAttribute('aria-expanded', !p.hidden); });
-window.__deck = { cam, makeSample, load, run, get res() { return res; }, get expected() { return expected; }, sheetPdf: () => Array.from(sheetPdf()) };
+window.__deck = { cam, makeSample, load, run, get res() { return res; }, get img() { return img; }, get expected() { return expected; }, sheetPdf: () => Array.from(sheetPdf()) };
 }
 </script>
 <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {}); const had = !!navigator.serviceWorker.controller; let re = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!re && had) { re = true; location.reload(); } }); }</script>
