@@ -157,7 +157,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v14</div>
+      <div class="ver sa" id="ver">v15</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -935,14 +935,14 @@ async function still() {
   }
   const c = document.createElement('canvas'); c.width = vid.videoWidth; c.height = vid.videoHeight; c.getContext('2d').drawImage(vid, 0, 0); return c;
 }
-let worker = null, wBusy = false;
+let worker = null, wBusy = false, wDog = 0;
 function getWorker() {
   if (worker) return worker;
   const src = $('decksSrc').textContent + '\n' + $('scannerSrc').textContent + `
 onmessage = e => {
   const { w, h, d, pref } = e.data, full = { w, h, d: new Uint8Array(d) };
-  const tryAll = (im, pid, mh = 14) => {
-    const list = [DECKS.find(f => f.id === pid) || DECKS[0], ...DECKS.filter(f => !f.ignored && f.id !== pid)];
+  const tryAll = (im, pid, mh = 14, only) => {
+    const list = [DECKS.find(f => f.id === pid) || DECKS[0], ...(only ? [] : DECKS.filter(f => !f.ignored && f.id !== pid))];
     let best = null;
     for (let k = 0; k < list.length; k++) {
       const f = list[k], r = Scanner.scan(im, f, { maxHits: mh });
@@ -954,19 +954,23 @@ onmessage = e => {
   };
   const real = (f, o) => new Set((o || []).filter(i => f.faces[i % f.faces.length][0] !== 'X').map(i => i % f.faces.length)).size;
   const base = Scanner.crop(full, { x: 0, y: 0, w, h }, 2400);
-  let best = tryAll(base, pref), zoom = 1;
+  let best = tryAll(base, pref);
+  const send = (b, zoom, partial) => { const r = b.r; postMessage({ partial, fid: b.f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, zoom, readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) }); };
   const r0 = best.r, full52 = best.f.faces.filter(x => x[0] !== 'X').length;
   // Deck small in the frame: read again from a full-resolution crop around the code
   if (r0.hits.length && !(r0.order && r0.conf >= 95 && real(best.f, r0.order) >= full52)) {
     const sc = r0.hits.map(t => ({ p: { x: t.p.x / base.s, y: t.p.y / base.s }, d: t.d, W: t.W / base.s }));
     const z = Scanner.crop(full, Scanner.roi(sc, w, h), 2400);
-    if (z.s > base.s * 1.3 || z.w * z.h < base.w * base.h * 0.6) { const b2 = tryAll(z, best.f.id, 30); if (b2.score > best.score) { best = b2; zoom = z.s / base.s; } }
+    if (z.s > base.s * 1.3 || z.w * z.h < base.w * base.h * 0.6) {
+      send(best, 1, true); // quick answer first, the zoomed read follows
+      const b2 = tryAll(z, best.f.id, 24, true); return send(b2.score > best.score ? b2 : { f: best.f, r: { hits: r0.hits, decoded: [] } }, z.s / base.s, false);
+    }
   }
-  const r = best.r;
-  postMessage({ fid: best.f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, zoom, readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) });
+  send(best, 1, false);
 };`;
   worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-  worker.onmessage = e => { wBusy = false; onResult(e.data); };
+  worker.onmessage = e => { if (!e.data.partial) { wBusy = false; clearTimeout(wDog); } onResult(e.data); };
+  worker.onerror = e => { wBusy = false; clearTimeout(wDog); hint('Reader error: ' + (e.message || 'unknown')); };
   return worker;
 }
 async function loop() {
@@ -980,7 +984,8 @@ async function loop() {
       const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, c.width, c.height);
       const px = g.getImageData(0, 0, c.width, c.height).data, d = new Uint8Array(c.width * c.height);
       for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
-      wBusy = true; getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: (cam.fmt || SHEET_FMT).id }, [d.buffer]);
+      wBusy = true; clearTimeout(wDog); wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; }, 15000);
+      getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: (cam.fmt || SHEET_FMT).id }, [d.buffer]);
     } catch (e) { wBusy = false; }
   }
   setTimeout(loop, Math.max(60, 1000 - (performance.now() - t0)));
