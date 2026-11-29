@@ -88,7 +88,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="empty" id="empty"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
       <p>Hold the phone sideways at the marked deck edge.</p>
       <button class="pill sa" id="live" type="button" hidden>Live scan</button>
-      <a class="pill art" id="liveLink" href="https://ultimatthi.github.io/tools/deck-reader/" target="_blank" rel="noopener">Live scan ↗</a>
+      <a class="pill art" id="liveLink" href="https://ultimatthi.github.io/tools/deck-reader/?from=claude" target="_blank" rel="noopener">Live scan ↗</a>
       <label class="link" for="file4">Take photo<input id="file4" type="file" accept="image/*" capture="environment" aria-label="Take photo"></label>
       <label class="link" for="file2">or choose from gallery<input id="file2" type="file" accept="image/*" aria-label="Choose photo"></label>
       <small>You can also drop or paste a photo here</small>
@@ -118,6 +118,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="tools" id="tools">
       <button class="ghost" id="rev" type="button" aria-pressed="false">Bottom to top</button>
       <button class="ghost" id="copy" type="button">Copy order</button>
+      <a class="pill" id="back" hidden>Back to Claude ↩</a>
     </div>
   </section>
 </div>
@@ -502,7 +503,7 @@ function load(src) {
   const px = ctx.getImageData(0, 0, cv.width, cv.height), d = new Uint8Array(cv.width * cv.height);
   for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px.data[i] * 77 + px.data[i + 1] * 150 + px.data[i + 2] * 29) >> 8;
   img = { w: cv.width, h: cv.height, d, bitmap: px };
-  cv.hidden = false; $('empty').hidden = true; $('legend').hidden = false;
+  $('stage').hidden = false; cv.hidden = false; $('empty').hidden = true; $('legend').hidden = false;
 }
 
 function run() {
@@ -521,6 +522,7 @@ function run() {
 }
 
 function overlay() {
+  if (!img) return;
   ctx.putImageData(img.bitmap, 0, 0);
   if (!res || !res.decoded || !res.decoded.length) return;
   const lw = Math.max(2, cv.width / 600);
@@ -555,6 +557,7 @@ function render() {
   $('missWrap').hidden = !missing.length;
   $('miss').innerHTML = missing.map(i => tile(f.faces[i], 'miss')).join('');
   $('tools').hidden = false;
+  $('back').hidden = !fromClaude;
 }
 
 // Example photo: generated, shuffled deck edge
@@ -866,6 +869,23 @@ function finish(c, full) {
   res = full && !full.order ? full : { format: cam.fmt, hits: b.r.hits, lines: b.r.lines, decoded: b.r.decoded, fails: {}, order: c.order, conf: c.conf };
   render();
 }
+// ---------- Hand-over between the live scan page and the artifact: the order travels in the link (#deck-…) ----------
+const ARTIFACT_URL = 'https://claude.ai/artifact/2WaKaexXcds3HnBTHb5SGH';
+const fromClaude = STANDALONE && /[?&]from=claude/.test(location.search);
+function deckHash(r) { // only letters, digits and hyphens survive in an artifact link
+  return 'deck-' + r.format.id.toString(36) + '-' + Math.round(r.conf).toString(36) + '-' + r.order.map(i => i.toString(36).padStart(2, '0')).join('');
+}
+function readHash() {
+  const m = /^#deck-([0-9a-z]+)-([0-9a-z]+)-((?:[0-9a-z]{2})+)$/.exec(location.hash); if (!m) return false;
+  const f = formats.find(x => x.id === parseInt(m[1], 36)); if (!f) return false;
+  Scanner.prepareFormat(f);
+  const order = m[3].match(/../g).map(x => parseInt(x, 36)).filter(i => i < f.idxToCode.length);
+  img = null; expected = null; reversed = false; cv.hidden = true; $('stage').hidden = true; $('legend').hidden = true; $('empty').hidden = true;
+  res = { format: f, hits: [], lines: 0, decoded: [], fails: {}, order, conf: parseInt(m[2], 36) };
+  render(); return true;
+}
+if (!STANDALONE) { readHash(); addEventListener('hashchange', readHash); }
+$('back').addEventListener('click', e => { e.preventDefault(); if (res && res.order) location.href = ARTIFACT_URL + '#' + deckHash(res); });
 $('sample').addEventListener('click', () => { load(makeSample()); run(); });
 $('rev').addEventListener('click', () => { reversed = !reversed; $('rev').setAttribute('aria-pressed', reversed); $('rev').textContent = reversed ? 'Top to bottom' : 'Bottom to top'; render(); });
 $('copy').addEventListener('click', async () => {
