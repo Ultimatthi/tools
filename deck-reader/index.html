@@ -759,7 +759,7 @@ async function startCam() {
   vid.srcObject = cam.stream; await vid.play().catch(() => {});
   $('empty').hidden = true; cv.hidden = true; $('legend').hidden = true; $('out').hidden = true; $('cam').hidden = false;
   Object.assign(cam, { on: true, z: 1, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, vert: false }); manualTurn = false; setZoom(1);
-  hint('Fit the deck edge in the frame'); drawGuide(); loop();
+  hint('Fit the deck edge in the frame'); drawGuide(); setTimeout(loop, 2000); // first photo after 2 s, then about one per second
 }
 function camFail(e) {
   if (STANDALONE) { $('stage').hidden = true; $('nocam').hidden = false; return; }
@@ -813,11 +813,7 @@ function getWorker() {
   if (worker) return worker;
   const src = $('decksSrc').textContent + '\n' + $('scannerSrc').textContent + `
 onmessage = e => {
-  const { w, h, d, pref, type } = e.data, im = { w, h, d: new Uint8Array(d) };
-  if (type === 'detect') { // cheap check on a small video frame: is an edge code in view at all?
-    const f = DECKS.find(x => x.id === pref) || DECKS[0];
-    return postMessage({ type, hit: Scanner.search(im, f, { maxHits: 1, minPx: 40 }).hits.length > 0 });
-  }
+  const { w, h, d, pref } = e.data, im = { w, h, d: new Uint8Array(d) };
   const list = [DECKS.find(f => f.id === pref) || DECKS[0], ...DECKS.filter(f => !f.ignored && f.id !== pref)];
   let best = null;
   for (let k = 0; k < list.length; k++) {
@@ -826,52 +822,31 @@ onmessage = e => {
     if (!best || score > best.score) best = { score, fid: f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) };
     if (k === 0 && r.hits.length) break; // the usual format sees the code: no need to try the others
   }
-  postMessage({ ...best, type: 'read' });
+  postMessage(best);
 };`;
   worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-  worker.onmessage = e => { wBusy = false; if (e.data.type === 'detect') onDetect(e.data); else onResult(e.data); };
+  worker.onmessage = e => { wBusy = false; onResult(e.data); };
   return worker;
 }
-// Watch small video frames for the edge code; only when one is seen, take a sharp photo and read it in full
-const small = document.createElement('canvas'), sctx = small.getContext('2d', { willReadFrequently: true });
-const luma = (g, w, h) => { const px = g.getImageData(0, 0, w, h).data, d = new Uint8Array(w * h); for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8; return d; };
-function detectFormat() { // keep the format that worked; while nothing is seen, also look for the other formats now and then
-  if (cam.fmt) return cam.fmt;
-  cam.tick = (cam.tick || 0) + 1;
-  return cam.tick % 3 ? SHEET_FMT : active[(cam.tick / 3 | 0) % active.length];
-}
-function loop() {
+async function loop() {
   if (!cam.on) return;
-  if (!wBusy && vid.videoWidth) {
-    const k = Math.min(1, 720 / Math.max(vid.videoWidth, vid.videoHeight));
-    small.width = Math.round(vid.videoWidth * k); small.height = Math.round(vid.videoHeight * k);
-    sctx.drawImage(vid, 0, 0, small.width, small.height);
-    const d = luma(sctx, small.width, small.height), f = detectFormat();
-    cam.detFmt = f; wBusy = true;
-    getWorker().postMessage({ type: 'detect', w: small.width, h: small.height, d: d.buffer, pref: f.id }, [d.buffer]);
+  const t0 = performance.now();
+  if (!wBusy) {
+    try {
+      const src = await still(); if (!cam.on) return;
+      const k = Math.min(1, 2400 / Math.max(src.width, src.height)), c = document.createElement('canvas');
+      c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, c.width, c.height);
+      const px = g.getImageData(0, 0, c.width, c.height).data, d = new Uint8Array(c.width * c.height);
+      for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+      wBusy = true; getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: (cam.fmt || SHEET_FMT).id }, [d.buffer]);
+    } catch (e) { wBusy = false; }
   }
-  setTimeout(loop, 120);
-}
-async function onDetect(r) {
-  if (!cam.on) return;
-  if (!r.hit) { if (!cam.hist.length) { hint('Fit the deck edge in the frame'); drawGuide(''); } return; }
-  if (!cam.fmt) cam.fmt = cam.detFmt;
-  hint(cam.hist.length ? $('hint').textContent : 'Code seen · hold still', !!cam.hist.length); drawGuide('seen');
-  wBusy = true;
-  try {
-    cam.shots = (cam.shots || 0) + 1;
-    const src = await still(); if (!cam.on) { wBusy = false; return; }
-    const k = Math.min(1, 2400 / Math.max(src.width, src.height)), c = document.createElement('canvas');
-    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
-    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, c.width, c.height);
-    const d = luma(g, c.width, c.height);
-    getWorker().postMessage({ type: 'read', w: c.width, h: c.height, d: d.buffer, pref: cam.fmt.id }, [d.buffer]);
-  } catch (e) { wBusy = false; }
+  setTimeout(loop, Math.max(60, 1000 - (performance.now() - t0)));
 }
 function onResult(r) {
   if (!cam.on || !r) return;
   const now = performance.now();
-  if (!r.order && !cam.hist.length) cam.fmt = null;
   if (r.order && r.n) { cam.fmt = formats.find(f => f.id === r.fid) || cam.fmt; r.readings.forEach(cards => cam.hist.push({ cards, t: now })); }
   cam.hist = cam.hist.filter(h => now - h.t < 5000);
   let best = r.order && r.n ? { order: r.order, conf: r.conf, n: r.n } : null;
