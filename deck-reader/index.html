@@ -44,6 +44,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .cam{position:relative;width:100%;background:#000;overflow:hidden;align-self:stretch}
 .cam video{display:block;width:100%;height:auto;transform-origin:50% 50%}
 .cam canvas{position:absolute;inset:0;width:100%;height:100%}
+.vres{position:absolute;right:10px;top:54px;color:rgba(255,255,255,.7);font-size:11px;z-index:1}
 .hint{z-index:1;position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:7px 14px;border-radius:18px;font-size:14px;font-weight:600;white-space:nowrap}
 .hint.ok{background:rgba(26,120,60,.85)}
 .camctl{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;gap:10px}
@@ -96,11 +97,13 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
+      <div class="vres" id="vres"></div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
         <button class="cbtn" id="torch" type="button" hidden aria-pressed="false">Light</button>
-        <button class="cbtn" id="turn" type="button" aria-label="Turn frame">⟳ Frame</button>
+        <button class="cbtn" id="snap" type="button">Capture</button>
+        <button class="cbtn" id="turn" type="button" aria-label="Turn frame">⟳</button>
         <button class="cbtn" id="camstop" type="button">Cancel</button>
       </div>
     </div>
@@ -746,7 +749,7 @@ async function startCam() {
   $('torch').hidden = !caps.torch;
   vid.srcObject = cam.stream; await vid.play().catch(() => {});
   $('empty').hidden = true; cv.hidden = true; $('legend').hidden = true; $('out').hidden = true; $('cam').hidden = false;
-  Object.assign(cam, { on: true, z: 1, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, vert: false }); manualTurn = false; setZoom(1);
+  Object.assign(cam, { lastSnap: performance.now() - 1500, on: true, z: 1, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, vert: false }); manualTurn = false; setZoom(1);
   hint('Fit the deck edge in the frame'); drawGuide(); loop();
 }
 function camFail(e) {
@@ -795,6 +798,7 @@ function loop() {
   setTimeout(() => {
     if (!cam.on) return;
     const im = grab(); if (!im) return loop();
+    $('vres').textContent = vid.videoWidth + '×' + vid.videoHeight;
     cam.tick++;
     const now = performance.now();
     // until a code is found, also try the other deck formats now and then
@@ -806,6 +810,10 @@ function loop() {
       r.decoded.forEach(x => cam.hist.push({ ...x, t: now }));
       if (!cam.best || r.decoded.length >= cam.best.r.decoded.length) cam.best = { im, r };
     }
+    // one frame alone already as clear as a good photo: done
+    if (r.order && r.decoded.length >= 3 && r.conf >= 95 && r.order.length >= 5) { cam.best = { im, r }; return finish({ order: r.order, conf: r.conf }); }
+    // code in view but not yet certain: now and then take a full-resolution still and read it like a photo
+    if (r.hits.length && now - cam.lastSnap > 2500) { cam.lastSnap = now; return snap(false).then(ok => { if (!ok) loop(); }); }
     let state = r.hits.length ? 'seen' : '';
     if (cam.hist.length >= 3) {
       const c = Scanner.combine(cam.hist), key = c.order.join(',');
@@ -817,11 +825,45 @@ function loop() {
     drawGuide(state); loop();
   }, 60);
 }
-function finish(c) {
+// Full-resolution still: the camera's photo mode where the browser offers it, else the full video frame
+async function still() {
+  if (window.ImageCapture && cam.track) {
+    try { const blob = await new ImageCapture(cam.track).takePhoto(); return await createImageBitmap(blob); } catch (e) {}
+  }
+  const c = document.createElement('canvas'); c.width = vid.videoWidth; c.height = vid.videoHeight; c.getContext('2d').drawImage(vid, 0, 0); return c;
+}
+function readPhoto(src) { // same pipeline as an uploaded photo
+  const k = Math.min(1, 2400 / Math.max(src.width, src.height)), c = document.createElement('canvas');
+  c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, c.width, c.height);
+  const px = g.getImageData(0, 0, c.width, c.height), d = new Uint8Array(c.width * c.height);
+  for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px.data[i] * 77 + px.data[i + 1] * 150 + px.data[i + 2] * 29) >> 8;
+  const im = { w: c.width, h: c.height, d, bitmap: px };
+  let best = null;
+  for (const f of [cam.fmt || SHEET_FMT, ...active.filter(x => x !== (cam.fmt || SHEET_FMT))]) {
+    const r = Scanner.scan(im, f, { maxHits: 14 });
+    const score = r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01;
+    if (!best || score > best.score) best = { ...r, score };
+    if (r.order && r.conf > 92 && r.decoded.length > 2) break;
+  }
+  return { im, r: best };
+}
+async function snap(force) {
+  if (!cam.on) return false;
+  hint('Taking a sharp photo…', true);
+  const src = await still(); if (!cam.on) return true;
+  const { im, r } = readPhoto(src);
+  if (force || (r.order && r.conf >= 90 && r.decoded.length >= 2)) {
+    cam.fmt = r.format; cam.best = { im, r }; finish({ order: r.order || [], conf: r.conf || 0 }, r); return true;
+  }
+  return false;
+}
+$('snap').addEventListener('click', () => { if (cam.on) snap(true); });
+function finish(c, full) {
   stopCam(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
   const b = cam.best; expected = null; reversed = false;
   img = b.im; cv.width = img.w; cv.height = img.h; cv.hidden = false; $('legend').hidden = false;
-  res = { format: cam.fmt, hits: b.r.hits, lines: b.r.lines, decoded: b.r.decoded, fails: {}, order: c.order, conf: c.conf };
+  res = full && !full.order ? full : { format: cam.fmt, hits: b.r.hits, lines: b.r.lines, decoded: b.r.decoded, fails: {}, order: c.order, conf: c.conf };
   render();
 }
 $('sample').addEventListener('click', () => { load(makeSample()); run(); });
