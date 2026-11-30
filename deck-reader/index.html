@@ -157,7 +157,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v15</div>
+      <div class="ver sa" id="ver">v16</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -572,7 +572,46 @@ const Scanner = (() => {
     }
     return { w: W, h: H, d, s };
   }
-  return { prepareFormat, scan, combine, roi, crop, search, decodeHit, merge, revBits, trace, sample };
+  // Combine several photos without letting a bad one pull the result down:
+  // 1) each photo must be good on its own (several agreeing readings, most cards, sharp, clean codes),
+  // 2) it must line up with the other good photos (shared card-to-card links), otherwise it is dropped,
+  // 3) every place in the deck is decided by majority of the good photos; a place where they disagree stays open.
+  // photos: [{ order, conf, n, sharp, q }] for one format. Returns null when fewer than two photos qualify.
+  function vote(photos, f, o = {}) {
+    prepareFormat(f);
+    const N = f.n, full = f.faces.filter(x => x[0] !== 'X').length;
+    const real = p => new Set(p.order.map(i => i % N)).size; // a card read as a joker is still a card (the page swaps it for the missing one)
+    let good = photos.filter(p => p.order && p.n >= 2 && p.conf >= (o.minConf ?? 80) && real(p) >= full * (o.minShare ?? 0.75) && (p.q ?? 1) >= 0.55);
+    const topSharp = Math.max(0, ...good.map(p => p.sharp || 0));
+    good = good.filter(p => !topSharp || (p.sharp || 0) >= topSharp * (o.sharpShare ?? 0.6));
+    const gated = photos.length - good.length;
+    if (good.length < 2) return null;
+    const ords = good.map(p => p.order);
+    const links = ords.map(x => { const s = new Set(x.slice(1).map((c, k) => x[k] + '>' + c)); return s; });
+    const jac = (a, b) => { let n = 0; for (const v of a) if (b.has(v)) n++; return n / (a.size + b.size - n || 1); };
+    let med = 0, bestS = -1;
+    links.forEach((a, i) => { const sc = links.reduce((t, b, j) => t + (i === j ? 0 : jac(a, b)), 0); if (sc > bestS) { bestS = sc; med = i; } });
+    const keep = links.map((a, i) => i === med || jac(a, links[med]) >= (o.minAlign ?? 0.6));
+    const use = ords.filter((_, i) => keep[i]), useL = links.filter((_, i) => keep[i]);
+    if (use.length < 2) return null;
+    const m = merge(use.map(x => x.map(i => ({ i }))));
+    // per place: how many good photos show this exact neighbour, out of those that show both cards
+    const has = use.map(x => new Set(x)), heads = use.map(x => x[0]), tails = use.map(x => x[x.length - 1]);
+    const seq = ['H', ...m.order, 'T'], places = [];
+    for (let k = 0; k + 1 < seq.length; k++) {
+      const a = seq[k], b = seq[k + 1]; let s = 0, c = 0;
+      use.forEach((x, j) => {
+        if (a === 'H') { if (has[j].has(b)) { c++; if (heads[j] === b) s++; } }
+        else if (b === 'T') { if (has[j].has(a)) { c++; if (tails[j] === a) s++; } }
+        else if (has[j].has(a) && has[j].has(b)) { c++; if (useL[j].has(a + '>' + b)) s++; }
+      });
+      places.push({ s, c, ok: s >= 2 && s * 3 >= c * 2 });
+    }
+    const conf = places.reduce((t, p) => t + (p.c ? p.s / p.c : 0), 0) / (places.length || 1) * 100;
+    return { order: m.order, conf, n: use.length, open: places.filter(p => !p.ok).length, dropped: gated + (ords.length - use.length) };
+  }
+
+  return { prepareFormat, scan, combine, vote, roi, crop, search, decodeHit, merge, revBits, trace, sample };
 })();
 if (typeof module !== 'undefined') module.exports = Scanner;
 </script>
@@ -843,7 +882,7 @@ stage.addEventListener('dragleave', () => stage.classList.remove('over'));
 // paste a photo (Ctrl/Cmd+V)
 document.addEventListener('paste', e => { const it = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.kind === 'file'); if (it) { e.preventDefault(); useFile(it.getAsFile()); } });
 // ---------- Live scan: camera stream, guide frame, continuous reading with history merge (like the original Seer) ----------
-const cam = { stream: null, track: null, on: false, z: 1, hw: false, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, busy: false };
+const cam = { stream: null, track: null, on: false, z: 1, hw: false, shot: 0, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, busy: false };
 const work = document.createElement('canvas'), wctx = work.getContext('2d', { willReadFrequently: true });
 const vid = $('vid'), gcv = $('guide'), gctx = gcv.getContext('2d');
 function guideRect() { // in displayed (container) pixels
@@ -940,7 +979,7 @@ function getWorker() {
   if (worker) return worker;
   const src = $('decksSrc').textContent + '\n' + $('scannerSrc').textContent + `
 onmessage = e => {
-  const { w, h, d, pref } = e.data, full = { w, h, d: new Uint8Array(d) };
+  const { w, h, d, pref, id } = e.data, full = { w, h, d: new Uint8Array(d) };
   const tryAll = (im, pid, mh = 14, only) => {
     const list = [DECKS.find(f => f.id === pid) || DECKS[0], ...(only ? [] : DECKS.filter(f => !f.ignored && f.id !== pid))];
     let best = null;
@@ -955,7 +994,8 @@ onmessage = e => {
   const real = (f, o) => new Set((o || []).filter(i => f.faces[i % f.faces.length][0] !== 'X').map(i => i % f.faces.length)).size;
   const base = Scanner.crop(full, { x: 0, y: 0, w, h }, 2400);
   let best = tryAll(base, pref);
-  const send = (b, zoom, partial) => { const r = b.r; postMessage({ partial, fid: b.f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, zoom, readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) }); };
+  const md = a => a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : 0; 
+  const send = (b, zoom, partial) => { const r = b.r; postMessage({ partial, fid: b.f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, zoom, id, sharp: md(r.decoded.map(x => x.sharp || 0)), q: md(r.decoded.map(x => x.meanQ || 0)), readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) }); };
   const r0 = best.r, full52 = best.f.faces.filter(x => x[0] !== 'X').length;
   // Deck small in the frame: read again from a full-resolution crop around the code
   if (r0.hits.length && !(r0.order && r0.conf >= 95 && real(best.f, r0.order) >= full52)) {
@@ -985,7 +1025,7 @@ async function loop() {
       const px = g.getImageData(0, 0, c.width, c.height).data, d = new Uint8Array(c.width * c.height);
       for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
       wBusy = true; clearTimeout(wDog); wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; }, 15000);
-      getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: (cam.fmt || SHEET_FMT).id }, [d.buffer]);
+      getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: (cam.fmt || SHEET_FMT).id, id: ++cam.shot }, [d.buffer]);
     } catch (e) { wBusy = false; }
   }
   setTimeout(loop, Math.max(60, 1000 - (performance.now() - t0)));
@@ -993,14 +1033,24 @@ async function loop() {
 function onResult(r) {
   if (!cam.on || !r) return;
   const now = performance.now();
-  if (r.order && r.n) { cam.fmt = formats.find(f => f.id === r.fid) || cam.fmt; r.readings.forEach(cards => cam.hist.push({ cards, t: now })); }
-  cam.hist = cam.hist.filter(h => now - h.t < 5000);
-  let best = r.order && r.n ? { order: r.order, conf: r.conf, n: r.n } : null;
-  if (cam.hist.length >= 2) { const c = Scanner.combine(cam.hist); if (!best || c.conf >= best.conf) best = { order: c.order, conf: c.conf, n: c.kept.length }; }
-  const fm = Scanner.prepareFormat(cam.fmt || SHEET_FMT), nReal = best ? realCount(fm, best.order) : 0, full = fm.faces.filter(x => x[0] !== 'X').length;
-  if (best) { hint(`${nReal} / ${full} cards · ${Math.round(best.conf)}%`, best.conf >= 90 && nReal >= full); drawGuide(best.conf >= 90 ? 'ok' : 'seen'); }
+  if (r.order && r.n) cam.fmt = formats.find(f => f.id === r.fid) || cam.fmt;
+  const fm = Scanner.prepareFormat(cam.fmt || SHEET_FMT), full = fm.faces.filter(x => x[0] !== 'X').length;
+  // one entry per photo (the full-resolution pass replaces the quick answer of the same photo), last 8 s
+  if (r.order && r.n) { cam.hist = cam.hist.filter(h => h.id !== r.id); cam.hist.push({ id: r.id, t: now, fid: r.fid, order: r.order, conf: r.conf, n: r.n, sharp: r.sharp, q: r.q }); }
+  cam.hist = cam.hist.filter(h => now - h.t < 8000).slice(-8);
+  const score = b => b ? realCount(fm, b.order) * 1000 + b.conf : -1;
+  // baseline: this photo on its own, exactly as before; best single photo of the last seconds for the display
+  const single = r.order && r.n ? { order: r.order, conf: r.conf, n: r.n } : null;
+  let best = null; for (const h of cam.hist) if (h.fid === fm.id && score(h) > score(best)) best = h;
+  // combined photos only count when they beat the best single photo
+  const comb = Scanner.vote(cam.hist.filter(h => h.fid === fm.id), fm);
+  if (comb && score(comb) > score(best)) best = { ...comb, photos: comb.n };
+  const nReal = best ? realCount(fm, best.order) : 0;
+  if (best) { hint(`${nReal} / ${full} cards · ${Math.round(best.conf)}%` + (best.photos ? ` · ${best.photos} photos` + (best.open ? ` · ${best.open} open` : '') : ''), best.conf >= 90 && nReal >= full); drawGuide(best.conf >= 90 ? 'ok' : 'seen'); }
   else { hint(r.hits ? 'Code seen · hold still' : 'Fit the deck edge in the frame'); drawGuide(r.hits ? 'seen' : ''); }
-  if (best && best.conf >= 97 && best.n >= 2 && nReal >= full) finish(best);
+  // done: 52 different cards at >= 97 %, either from one photo (as before) or from several good photos that agree everywhere
+  if (single && single.conf >= 97 && single.n >= 2 && realCount(fm, single.order) >= full) return finish(single);
+  if (comb && !comb.open && comb.conf >= 97 && comb.n >= 2 && realCount(fm, comb.order) >= full) return finish(comb);
 }
 function finish(b) {
   stopCam(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
