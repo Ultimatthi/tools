@@ -157,7 +157,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v16</div>
+      <div class="ver sa" id="ver">v17</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -618,8 +618,9 @@ if (typeof module !== 'undefined') module.exports = Scanner;
 <script>
 {
 const $ = id => document.getElementById(id);
-const formats = DECKS, active = formats.filter(f => !f.ignored);
-const SHEET_FMT = formats.find(f => f.name === 'mds18-54-long') || active[0];
+const formats = DECKS;
+const SHEET_FMT = formats.find(f => f.name === 'mds18-54-long') || formats[0];
+const active = [SHEET_FMT]; // only this one deck exists: no guessing between formats
 const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
 let img = null, res = null, expected = null, reversed = false;
 let boards = [], deal = { pos: 0, timer: 0, seq: [] }, actx = null;
@@ -932,7 +933,7 @@ function camFail(e) {
   note(e && e.name === 'NotAllowedError' ? 'Camera not allowed here. Open the reader in your browser, or choose a photo.' : 'No camera available. Choose a photo instead.');
 }
 function stopCam() {
-  cam.on = false; if (cam.stream) cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; $('cam').hidden = true;
+  cam.on = false; dropOrig(); if (cam.stream) cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; $('cam').hidden = true;
 }
 async function setZoom(z) {
   cam.z = z; $('zoom').textContent = z + '×';
@@ -970,7 +971,14 @@ function grab() { // crop the guide area (plus margin) out of the full-resolutio
 // ---------- Background reading: about one sharp still per second, decoded in a worker while the camera keeps running ----------
 async function still() {
   if (window.ImageCapture && cam.track) {
-    try { const blob = await new ImageCapture(cam.track).takePhoto(); return await createImageBitmap(blob); } catch (e) {}
+    try {
+      if (!cam.ic || cam.ic.track !== cam.track) { // ask once for the largest photo size the camera offers
+        cam.ic = new ImageCapture(cam.track); cam.ps = null;
+        try { const pc = await cam.ic.getPhotoCapabilities(); if (pc.imageWidth && pc.imageWidth.max) cam.ps = { imageWidth: pc.imageWidth.max, imageHeight: pc.imageHeight.max }; } catch (e) {}
+      }
+      let blob; try { blob = await cam.ic.takePhoto(cam.ps || undefined); } catch (e) { cam.ps = null; blob = await cam.ic.takePhoto(); }
+      return await createImageBitmap(blob);
+    } catch (e) {}
   }
   const c = document.createElement('canvas'); c.width = vid.videoWidth; c.height = vid.videoHeight; c.getContext('2d').drawImage(vid, 0, 0); return c;
 }
@@ -979,39 +987,60 @@ function getWorker() {
   if (worker) return worker;
   const src = $('decksSrc').textContent + '\n' + $('scannerSrc').textContent + `
 onmessage = e => {
-  const { w, h, d, pref, id } = e.data, full = { w, h, d: new Uint8Array(d) };
-  const tryAll = (im, pid, mh = 14, only) => {
-    const list = [DECKS.find(f => f.id === pid) || DECKS[0], ...(only ? [] : DECKS.filter(f => !f.ignored && f.id !== pid))];
-    let best = null;
-    for (let k = 0; k < list.length; k++) {
-      const f = list[k], r = Scanner.scan(im, f, { maxHits: mh });
-      const score = r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01;
-      if (!best || score > best.score) best = { score, f, r };
-      if (k === 0 && r.hits.length) break; // the usual format sees the code: no need to try the others
-    }
-    return best;
+  const { w, h, d, pref, id, zoomJob, hi, baseScore } = e.data, full = { w, h, d: new Uint8Array(d) };
+  const tryAll = (im, pid, mh = 14) => { // only the one deck format
+    const f = DECKS.find(f => f.id === pid) || DECKS[0], r = Scanner.scan(im, f, { maxHits: mh });
+    return { score: r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01, f, r };
   };
   const real = (f, o) => new Set((o || []).filter(i => f.faces[i % f.faces.length][0] !== 'X').map(i => i % f.faces.length)).size;
-  const base = Scanner.crop(full, { x: 0, y: 0, w, h }, 2400);
-  let best = tryAll(base, pref);
   const md = a => a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : 0; 
   const send = (b, zoom, partial) => { const r = b.r; postMessage({ partial, fid: b.f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, zoom, id, sharp: md(r.decoded.map(x => x.sharp || 0)), q: md(r.decoded.map(x => x.meanQ || 0)), readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) }); };
+  if (zoomJob) { // crop around the code, cut by the page out of the photo in full resolution
+    const b = tryAll(Scanner.crop(full, { x: 0, y: 0, w, h }, 2400), pref, 24);
+    return send(b.score > (baseScore || 0) ? b : { f: b.f, r: { hits: b.r.hits, decoded: [] } }, zoomJob, false); // only when it beats the quick answer
+  }
+  const base = Scanner.crop(full, { x: 0, y: 0, w, h }, 2400);
+  let best = tryAll(base, pref);
   const r0 = best.r, full52 = best.f.faces.filter(x => x[0] !== 'X').length;
   // Deck small in the frame: read again from a full-resolution crop around the code
   if (r0.hits.length && !(r0.order && r0.conf >= 95 && real(best.f, r0.order) >= full52)) {
     const sc = r0.hits.map(t => ({ p: { x: t.p.x / base.s, y: t.p.y / base.s }, d: t.d, W: t.W / base.s }));
-    const z = Scanner.crop(full, Scanner.roi(sc, w, h), 2400);
+    const box = Scanner.roi(sc, w, h);
+    if (hi > 1 && Math.max(box.w, box.h) < 2400) { // the page holds the photo in more detail than it sent: let it cut the crop from there
+      send(best, 1, true); return postMessage({ partial: true, id, roi: box, baseScore: best.score, fid: best.f.id, hits: r0.hits.length, order: null, n: 0, conf: 0, readings: [] });
+    }
+    const z = Scanner.crop(full, box, 2400);
     if (z.s > base.s * 1.3 || z.w * z.h < base.w * base.h * 0.6) {
       send(best, 1, true); // quick answer first, the zoomed read follows
-      const b2 = tryAll(z, best.f.id, 24, true); return send(b2.score > best.score ? b2 : { f: best.f, r: { hits: r0.hits, decoded: [] } }, z.s / base.s, false);
+      const b2 = tryAll(z, best.f.id, 24); return send(b2.score > best.score ? b2 : { f: best.f, r: { hits: r0.hits, decoded: [] } }, z.s / base.s, false);
     }
   }
   send(best, 1, false);
 };`;
   worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-  worker.onmessage = e => { if (!e.data.partial) { wBusy = false; clearTimeout(wDog); } onResult(e.data); };
+  worker.onmessage = e => {
+    const m = e.data;
+    if (m.roi) return zoomFromOriginal(m);
+    if (!m.partial) { wBusy = false; clearTimeout(wDog); if (cam.orig && cam.orig.id === m.id) dropOrig(); }
+    onResult(m);
+  };
   worker.onerror = e => { wBusy = false; clearTimeout(wDog); hint('Reader error: ' + (e.message || 'unknown')); };
   return worker;
+}
+const lumaOf = c => { const px = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, d = new Uint8Array(c.width * c.height);
+  for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8; return d; };
+function dropOrig() { if (cam.orig && cam.orig.src.close) cam.orig.src.close(); cam.orig = null; }
+// The reader found the code in the reduced photo: cut the area around it out of the original photo in full detail
+function zoomFromOriginal(m) {
+  const o = cam.orig;
+  if (!o || o.id !== m.id || !cam.on) { wBusy = false; clearTimeout(wDog); dropOrig(); return; }
+  try {
+    const r = m.roi, sx = r.x / o.k, sy = r.y / o.k, sw = r.w / o.k, sh = r.h / o.k, s = Math.min(1, 2400 / Math.max(sw, sh)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(sw * s)); c.height = Math.max(1, Math.round(sh * s));
+    c.getContext('2d', { willReadFrequently: true }).drawImage(o.src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    const d = lumaOf(c); dropOrig();
+    getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: m.fid, id: m.id, zoomJob: s / o.k, baseScore: m.baseScore }, [d.buffer]);
+  } catch (e) { wBusy = false; clearTimeout(wDog); dropOrig(); }
 }
 async function loop() {
   if (!cam.on) return;
@@ -1021,11 +1050,11 @@ async function loop() {
       const src = await still(); if (!cam.on) return;
       const k = Math.min(1, 4096 / Math.max(src.width, src.height)), c = document.createElement('canvas');
       c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
-      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, c.width, c.height);
-      const px = g.getImageData(0, 0, c.width, c.height).data, d = new Uint8Array(c.width * c.height);
-      for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
-      wBusy = true; clearTimeout(wDog); wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; }, 15000);
-      getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: (cam.fmt || SHEET_FMT).id, id: ++cam.shot }, [d.buffer]);
+      c.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, c.width, c.height);
+      const d = lumaOf(c), id = ++cam.shot;
+      dropOrig(); if (k < 1) cam.orig = { id, src, k }; else if (src.close) src.close(); // photos above 4096 px: keep the original for the detail crop
+      wBusy = true; clearTimeout(wDog); wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; dropOrig(); }, 15000);
+      getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: SHEET_FMT.id, id, hi: 1 / k }, [d.buffer]);
     } catch (e) { wBusy = false; }
   }
   setTimeout(loop, Math.max(60, 1000 - (performance.now() - t0)));
