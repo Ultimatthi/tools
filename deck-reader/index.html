@@ -54,7 +54,9 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
 .note{position:relative;z-index:2}
 .hint{z-index:1;position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:7px 14px;border-radius:18px;font-size:14px;font-weight:600;white-space:nowrap}
 .hint.ok{background:rgba(26,120,60,.85)}
-.camctl{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;gap:10px}
+.camctl{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;align-items:center;gap:10px}
+.shoot{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:var(--wine);color:#fff;font-weight:800;font-size:15px}.shoot:disabled{opacity:.5}
+.useany{z-index:1;position:absolute;left:50%;top:56px;transform:translateX(-50%);background:rgba(26,120,60,.9)}
 .cbtn{height:44px;min-width:56px;padding:0 16px;border-radius:22px;border:0;background:rgba(0,0,0,.6);color:#fff;font-weight:700;font-size:15px}.cbtn[aria-pressed=true]{background:#fff;color:#000}
 .busy{position:absolute;inset:0;display:grid;place-items:center;background:rgba(239,231,218,.6);font-weight:600}
 .status{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin:26px 0 12px}
@@ -157,13 +159,15 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v19</div>
+      <div class="ver sa" id="ver">v20</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
         <button class="cbtn" id="torch" type="button" hidden aria-pressed="false">Light</button>
+        <button class="shoot" id="shoot" type="button" aria-label="Scan">Scan</button>
         <button class="cbtn" id="turn" type="button" aria-label="Turn frame">⟳</button>
       </div>
+      <button class="cbtn useany" id="useAny" type="button" hidden>Use anyway</button>
     </div>
     <canvas id="cv" hidden></canvas>
     <div class="busy" id="busy" hidden>Reading…</div>
@@ -288,7 +292,7 @@ const Scanner = (() => {
   }
 
   // Follow one landmark from the search line outwards, re-centering on the darkest window each step
-  function trace(img, c, d, nrm, wPx, thr, contrast, maxLen) {
+  function trace(img, c, d, nrm, wPx, thr, contrast, maxLen, padF = 0.05) {
     const half = Math.round(wPx / 2 + Math.max(4, wPx * 0.6)), win = Math.max(2, Math.round(wPx * 0.6));
     const res = { 1: [], [-1]: [] };
     for (const dir of [1, -1]) {
@@ -311,7 +315,7 @@ const Scanner = (() => {
     }
     // offsets indexed by t from -up..+down
     // pad both ends a little: the outermost card's mark is often fainter; the decoder skips rows that hold no card
-    const n0 = res[-1].length + res[1].length + 1, pad = Math.round(n0 * 0.05);
+    const n0 = res[-1].length + res[1].length + 1, pad = Math.round(n0 * padF);
     for (const dir of [1, -1]) { const a = res[dir], last = a.length ? a[a.length - 1] : 0; for (let k = 0; k < pad; k++) a.push(last); }
     const up = res[-1].reverse(), down = res[1], arr = [...up, 0, ...down];
     for (let i = 0; i < arr.length; i++) if (arr[i] === null) arr[i] = arr[i - 1] ?? 0;
@@ -320,6 +324,139 @@ const Scanner = (() => {
 
   const smooth = (a, r) => a.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(a.length - 1, i + r); k++) { s += a[k]; c++; } return s / c; });
 
+  // ---------- Full-deck reading: the deck always holds all 52 cards, each exactly once ----------
+  // Hungarian method (min cost, square matrix a[n][n]) -> column for each row
+  function hungarian(a) {
+    const n = a.length, INF = 1e18, u = new Float64Array(n + 1), v = new Float64Array(n + 1), p = new Int32Array(n + 1), way = new Int32Array(n + 1);
+    for (let i = 1; i <= n; i++) {
+      p[0] = i; let j0 = 0; const minv = new Float64Array(n + 1).fill(INF), used = new Uint8Array(n + 1);
+      do {
+        used[j0] = 1; const i0 = p[j0]; let delta = INF, j1 = 0;
+        for (let j = 1; j <= n; j++) if (!used[j]) {
+          const cur = a[i0 - 1][j - 1] - u[i0] - v[j];
+          if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+          if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+        }
+        for (let j = 0; j <= n; j++) if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta;
+        j0 = j1;
+      } while (p[j0] !== 0);
+      do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+    }
+    const col = new Int32Array(n); for (let j = 1; j <= n; j++) if (p[j]) col[p[j] - 1] = j - 1;
+    return col;
+  }
+  // Split the rows into exactly 52 card bands of near-even thickness (rows outside the deck at both ends are skipped),
+  // then give every band its card so that each card is used exactly once and the total fit is best.
+  // P: prefix sums of per-row fit (-1..1) for each code, R rows, K codes. Returns null when the rows do not look like a full deck.
+  function full52(P, R, K, f) {
+    const real = []; for (let i = 0; i < f.n; i++) if (f.faces[i][0] !== 'X') real.push(i);
+    const N = real.length; if (N < 20 || R < N * 2) return null;
+    const segFit = (s, e) => { let b = -1e9; for (const i of real) { const v = P[e * K + i] - P[s * K + i]; if (v > b) b = v; } return b; };
+    let best = null;
+    for (let frac = 0.62; frac <= 1.0001; frac += 0.02) {
+      const L = frac * R / N; if (L < 2) continue;
+      const Lmin = Math.max(1, Math.floor(L * 0.7)), Lmax = Math.ceil(L * 1.35), maxLead = R - Math.floor(N * Lmin);
+      if (maxLead < 0) continue;
+      // fit table for this length range
+      const nl = Lmax - Lmin + 1, F = new Float32Array((R + 1) * nl).fill(-1e9);
+      for (let s = 0; s < R; s++) for (let l = Lmin; l <= Lmax && s + l <= R; l++) F[s * nl + l - Lmin] = segFit(s, s + l) - 0.25 * Math.abs(l - L) / L * l;
+      let prev = new Float32Array(R + 1).fill(-1e9), from = [];
+      for (let r = 0; r <= maxLead; r++) prev[r] = 0; // leading rows outside the deck
+      for (let k = 1; k <= N; k++) {
+        const cur = new Float32Array(R + 1).fill(-1e9), fr = new Int32Array(R + 1).fill(-1);
+        for (let e = Lmin * k; e <= R; e++) for (let l = Lmin; l <= Lmax && l <= e; l++) {
+          const s = e - l; if (prev[s] < -1e8) continue;
+          const v = prev[s] + F[s * nl + l - Lmin]; if (v > cur[e]) { cur[e] = v; fr[e] = s; }
+        }
+        from.push(fr); prev = cur;
+      }
+      let e = -1, bv = -1e9; for (let r = 0; r <= R; r++) if (prev[r] > bv) { bv = prev[r]; e = r; }
+      if (e < 0) continue;
+      const bounds = [e]; for (let k = N - 1; k >= 0; k--) { e = from[k][e]; bounds.unshift(e); }
+      const covered = bounds[N] - bounds[0], score = bv / covered;
+      if (!best || score > best.score) best = { score, bounds, L };
+    }
+    if (!best) return null;
+    const b = best.bounds, S = [];
+    for (let k = 0; k < N; k++) { const len = b[k + 1] - b[k]; S.push(real.map(i => (P[b[k + 1] * K + i] - P[b[k] * K + i]) / len)); }
+    const col = hungarian(S.map(r => r.map(v => -v)));
+    const cards = [];
+    let sum = 0, forced = 0;
+    for (let k = 0; k < N; k++) {
+      const j = col[k], q = S[k][j]; let alt = -1e9, top = 0;
+      S[k].forEach((v, jj) => { if (jj !== j && v > alt) alt = v; if (v > S[k][top]) top = jj; });
+      if (top !== j) forced++;
+      sum += q; cards.push({ i: real[j], q, margin: q - alt, wt: b[k + 1] - b[k], r: (b[k] + b[k + 1]) / 2 });
+    }
+    return { cards, meanQ: sum / N, forced, fit: best.score, L: best.L };
+  }
+  // Thorough reading of one photo for a full deck: one wide search, the candidate lines ranked three ways
+  // (first found from the centre, longest, most parallel neighbours), each decoded as exactly 52 cards;
+  // then the same again on a sharper crop around the lines that read well. Returns all usable readings.
+  function deep(full, f, opts = {}) {
+    prepareFormat(f);
+    const t0 = performance.now(), budget = opts.budget || 9000, reads = [], boxes = [];
+    const analyze = (im, n) => {
+      const { hits } = search(im, f, { maxHits: 24, pool: 16, loose: true, all: true, deadline: t0 + budget * 0.6 });
+      const pickN = (arr) => arr.slice(0, n);
+      const cand = [...new Set([...pickN(hits), ...pickN(hits.slice().sort((a, b) => b.W - a.W)), ...pickN(hits.slice().sort((a, b) => b.sup * b.W - a.sup * a.W))])];
+      const ok = [];
+      for (const h of cand) {
+        if (performance.now() - t0 > budget || ok.length >= 16) break;
+        const d = decodeHit(im, f, h, { minCards: 5, full52: true });
+        const r = d.deck52; if (!r) continue;
+        const weak = r.cards.filter(c => c.q < 0.3).length;
+        if (r.meanQ >= 0.5 && weak <= 12) { reads.push({ cards: r.cards.map(c => ({ i: c.i, q: c.q })), meanQ: r.meanQ, sharp: d.sharp || 0 }); ok.push(h); }
+      }
+      return { hits, ok };
+    };
+    const base = crop(full, { x: 0, y: 0, w: full.w, h: full.h }, 2400), a = analyze(base, 12);
+    const use = a.ok.length ? a.ok : a.hits.slice(0, 12);
+    const enough = reads.length >= 6 && (decide(reads, f) || {}).complete; // already clear: no close-up needed
+    if (use.length && !enough) {
+      const box = roi(use.map(t => ({ p: { x: t.p.x / base.s, y: t.p.y / base.s }, d: t.d, W: t.W / base.s })), full.w, full.h, true);
+      boxes.push(box);
+      const z = crop(full, box, 2400);
+      if (z.s > base.s * 1.15 && performance.now() - t0 < budget * 0.7) analyze(z, 10);
+    }
+    return { reads, box: boxes[0] || null, ms: performance.now() - t0 };
+  }
+  // Decision over readings of the full deck (from one or several photos). Each reading keeps only its clearly read cards
+  // (cards forced into a band without evidence are dropped there); the order follows the card-to-card links most readings show.
+  // A position is sure when, among the readings that read both cards clearly, at least 3 and 75 % show that link, on both sides.
+  // Cards no reading saw clearly are put where the forced readings place them, and stay unsure.
+  function decide(reads, f) {
+    prepareFormat(f);
+    const CLEAR = 0.4, full = f.faces.filter(x => x[0] !== 'X').length;
+    let seqs = reads.map(r => r.cards.filter(c => c.q >= CLEAR).map(c => c.i)).filter(q => q.length >= 10);
+    if (seqs.length < 2) return null;
+    const links = q => new Set(q.slice(1).map((c, k) => q[k] + '>' + c));
+    let ls = seqs.map(links);
+    const jac = (a, b) => { let x = 0; for (const v of a) if (b.has(v)) x++; return x / (a.size + b.size - x || 1); };
+    let med = 0, bs = -1; ls.forEach((a, i) => { const sc = ls.reduce((t, b, j) => t + (i === j ? 0 : jac(a, b)), 0); if (sc > bs) { bs = sc; med = i; } });
+    const ki = seqs.map((_, i) => i).filter(i => jac(ls[i], ls[med]) >= 0.5);
+    seqs = ki.map(i => seqs[i]); ls = ki.map(i => ls[i]); const keepR = ki.map(i => reads[i]);
+    if (seqs.length < 2) return null;
+    const sets = seqs.map(q => new Set(q));
+    const o = merge(seqs.map(q => q.map(i => ({ i })))).order;
+    // cards nobody read clearly: where the forced readings put them (after their most common predecessor)
+    const real = []; for (let i = 0; i < f.n; i++) if (f.faces[i][0] !== 'X') real.push(i);
+    const missing = real.filter(i => !o.includes(i)), guessed = new Set();
+    // first those some readings saw clearly (after their clear predecessor), then the rest
+    const clearPrev = c => { const cnt = new Map(); seqs.forEach(q => { const k = q.indexOf(c); if (k < 0) return; const pv = k ? q[k - 1] : 'H'; cnt.set(pv, (cnt.get(pv) || 0) + 1); }); return cnt; };
+    const forcedPrev = c => { const cnt = new Map(); keepR.forEach(r => { const k = r.cards.findIndex(x => x.i === c); if (k < 0) return; const pv = k ? r.cards[k - 1].i : 'H'; cnt.set(pv, (cnt.get(pv) || 0) + 1); }); return cnt; };
+    const place = (c, cnt) => { let bp = null, bc = 0; for (const [pv, n] of cnt) if ((pv === 'H' || o.includes(pv)) && n > bc) { bc = n; bp = pv; } if (bp === null) return false; o.splice(bp === 'H' ? 0 : o.indexOf(bp) + 1, 0, c); return true; };
+    for (let round = 0, left = missing.slice(); round < 4 && left.length; round++) left = left.filter(c => !place(c, clearPrev(c)));
+    for (const c of real.filter(i => !o.includes(i))) { if (!place(c, forcedPrev(c))) o.push(c); guessed.add(c); }
+    // support counts only true neighbours of the full reading (a card skipped there as unclear breaks the link)
+    const fl = keepR.map(r => links(r.cards.map(c => c.i))), fe = keepR.map(r => [r.cards[0].i, r.cards[r.cards.length - 1].i]);
+    const linkSup = (a, b) => { let n = 0, s = 0; seqs.forEach((q, j) => { if (sets[j].has(a) && sets[j].has(b)) { n++; if (fl[j].has(a + '>' + b)) s++; } }); return { s, n }; };
+    const endSup = (c, first) => { let n = 0, s = 0; seqs.forEach((q, j) => { if (sets[j].has(c)) { n++; if (fe[j][first ? 0 : 1] === c) s++; } }); return { s, n }; };
+    const ok = x => x.s >= 3 && x.s >= 0.75 * x.n;
+    const sure = o.map((c, k) => !guessed.has(c) && ok(k ? linkSup(o[k - 1], c) : endSup(c, true)) && ok(k < o.length - 1 ? linkSup(c, o[k + 1]) : endSup(c, false)));
+    const nSure = sure.filter(Boolean).length;
+    return { order: o, sure, nSure, conf: nSure / full * 100, n: seqs.length, complete: o.length === full && nSure === full };
+  }
   // Decode one located code into an ordered list of card indices (Decode + Resolve stages)
   function decodeHit(img, f, hit, opts = {}) {
     const { p, d } = hit, W = hit.W;
@@ -333,8 +470,8 @@ const Scanner = (() => {
     const darkL = (lmDark[0] + lmDark[1]) / 2, lightL = sp.reduce((a, b) => a + b, 0) / sp.length;
     const contrast = lightL - darkL; if (contrast < 25) return { fail: 'Kontrast zu gering' };
     const thr = darkL + contrast * 0.5, maxLen = W * 0.6; // a full deck is about 0.17 code widths high: longer traces are not a deck
-    const ta = trace(img, at(A.uc), d, nrm, A.uw * W, thr, contrast, maxLen);
-    const tb = trace(img, at(B.uc), d, nrm, B.uw * W, thr, contrast, maxLen);
+    const ta = trace(img, at(A.uc), d, nrm, A.uw * W, thr, contrast, maxLen, opts.full52 ? 0.12 : 0.05);
+    const tb = trace(img, at(B.uc), d, nrm, B.uw * W, thr, contrast, maxLen, opts.full52 ? 0.12 : 0.05);
     // when one landmark trace stops early (gaps in hand-drawn marks), extend it over the other's stretch;
     // such readings must then decode more cleanly to count
     let extended = false;
@@ -403,6 +540,7 @@ const Scanner = (() => {
         P[(r + 1) * K + i] = P[r * K + i] + sc / NC;
       }
     }
+    const deck52 = opts.full52 && !f.rev ? full52(P, R, K, f) : null;
     const dp = L => {
       const Lmin = Math.max(1, Math.floor(L * 0.6)), Lmax = Math.ceil(L * 1.5), lam = 0.35, segPen = 0.8;
       const best = new Float32Array(R + 1).fill(-1e9), from = new Int32Array(R + 1), code = new Int32Array(R + 1).fill(-1);
@@ -442,8 +580,8 @@ const Scanner = (() => {
     const strongest = new Map(); m.forEach(c => { const o = strongest.get(c.i); if (!o || c.q * c.wt > o.q * o.wt) strongest.set(c.i, c); });
     const out = m.filter(c => strongest.get(c.i) === c);
     const meanQ = out.reduce((a, c) => a + c.q, 0) / (out.length || 1);
-    if (meanQ < (extended ? 0.6 : 0.5)) return { fail: 'Code unleserlich', H, meanQ, n: out.length, path };
-    return { cards: out, meanQ, L: bestRun.L, H, sharp, corrected, contrast, path, nrm, rows: idx.length };
+    if (meanQ < (extended ? 0.6 : 0.5)) return { fail: 'Code unleserlich', H, meanQ, n: out.length, path, deck52, sharp };
+    return { cards: out, meanQ, L: bestRun.L, H, sharp, corrected, contrast, path, nrm, rows: idx.length, deck52 };
   }
 
   // Search grid over the whole image (center-out), collecting several independent hits
@@ -456,10 +594,10 @@ const Scanner = (() => {
     // only as long as the stack is high. The real code runs along the whole card edge: collect more candidates, keep the longest.
     // The real code is hit by many parallel lines (one per card row) of the same length: rank by support times length.
     const pick = (hs, lines) => {
-      if (pool > 1) {
+      if (pool > 1 || opts.all) {
         const da = (a, b) => { const x = Math.abs(a - b) % 180; return Math.min(x, 180 - x); };
         hs.forEach(h => { h.sup = hs.filter(o => da(o.a, h.a) <= 4 && Math.abs(o.W - h.W) <= 0.06 * h.W).length; });
-        hs = hs.slice().sort(opts.loose ? (a, b) => b.sup * b.W - a.sup * a.W : (a, b) => b.W - a.W).slice(0, maxHits);
+        if (!opts.all) hs = hs.slice().sort(opts.loose ? (a, b) => b.sup * b.W - a.sup * a.W : (a, b) => b.W - a.W).slice(0, maxHits);
       }
       return { hits: hs, lines };
     };
@@ -653,7 +791,7 @@ const Scanner = (() => {
     return { order: m.order, conf, n: use.length, open: places.filter(p => !p.ok).length, dropped: gated + (ords.length - use.length) };
   }
 
-  return { prepareFormat, scan, combine, vote, roi, crop, search, decodeHit, merge, revBits, trace, sample };
+  return { prepareFormat, scan, combine, deep, decide, full52, hungarian, vote, roi, crop, search, decodeHit, merge, revBits, trace, sample };
 })();
 if (typeof module !== 'undefined') module.exports = Scanner;
 </script>
@@ -966,9 +1104,8 @@ async function startCam() {
   vid.srcObject = cam.stream; await vid.play().catch(() => {});
   $('empty').hidden = true; cv.hidden = true; $('legend').hidden = true; $('out').hidden = true; $('cam').hidden = false;
   Object.assign(cam, { on: true, z: 1, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, vert: false }); manualTurn = false; setZoom(1);
-  drawGuide(); // first photo after 2 s (time to aim and focus), then about one per second
-  hint('Aim at the deck edge · 2', false); setTimeout(() => cam.on && hint('Aim at the deck edge · 1', false), 1000);
-  setTimeout(() => { if (cam.on) { hint('Reading…', false); loop(); } }, 2000);
+  cam.reads = []; cam.shots = 0; cam.dec = null; $('shoot').disabled = false; $('useAny').hidden = true;
+  drawGuide(); hint('Fill the frame with the deck edge, then tap Scan', false); // one thorough photo per tap instead of a running scan
 }
 function camFail(e) {
   if (STANDALONE) { $('stage').hidden = true; $('nocam').hidden = false; return; }
@@ -1050,6 +1187,10 @@ onmessage = e => {
     }
     return cards(r) > cards(normal) ? r : normal;
   };
+  if (e.data.deep) { // tapped scan: thorough full-deck reading of this photo
+    const f = DECKS.find(f => f.id === pref) || DECKS[0], r = Scanner.deep(full, f, { budget: e.data.budget || 12000 });
+    return postMessage({ deep: true, id, reads: r.reads.map(x => x.cards), box: r.box, ms: r.ms, crop: !!e.data.crop });
+  }
   if (zoomJob) { // crop around the code, cut by the page out of the photo in full resolution
     const im = Scanner.crop(full, { x: 0, y: 0, w, h }, 2400), b0 = tryAll(im, pref, 24), b = rescue(im, b0.score > (baseScore || 0) ? b0 : null, false) || b0;
     return send(b !== b0 || b.score > (baseScore || 0) ? b : { f: b.f, r: { hits: b.r.hits, decoded: [] } }, zoomJob, false); // only when it beats the quick answer
@@ -1086,6 +1227,7 @@ onmessage = e => {
   worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
   worker.onmessage = e => {
     const m = e.data;
+    if (m.deep) { wBusy = false; clearTimeout(wDog); return onDeep(m); }
     if (m.roi) return zoomFromOriginal(m);
     if (!m.partial) { wBusy = false; clearTimeout(wDog); if (cam.orig && cam.orig.id === m.id) dropOrig(); }
     onResult(m);
@@ -1108,6 +1250,53 @@ function zoomFromOriginal(m) {
     getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: m.fid, id: m.id, zoomJob: s / o.k, baseScore: m.baseScore }, [d.buffer]);
   } catch (e) { wBusy = false; clearTimeout(wDog); dropOrig(); }
 }
+// ---------- Tap to scan: one sharp photo, read thoroughly as a full deck; more taps add more evidence ----------
+async function shoot() {
+  if (!cam.on || wBusy) return;
+  $('shoot').disabled = true; $('useAny').hidden = true; hint('Hold still…', false);
+  try {
+    const src = await still(); if (!cam.on) return;
+    try { navigator.vibrate && navigator.vibrate(20); } catch (e) {}
+    const k = Math.min(1, 4096 / Math.max(src.width, src.height)), c = document.createElement('canvas');
+    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    c.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, c.width, c.height);
+    const d = lumaOf(c), id = ++cam.shot;
+    dropOrig(); if (k < 1) cam.orig = { id, src, k }; else if (src.close) src.close();
+    hint('Reading the deck… a few seconds', false);
+    wBusy = true; clearTimeout(wDog); wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; dropOrig(); hint('Took too long. Tap Scan again'); $('shoot').disabled = false; }, 45000);
+    getWorker().postMessage({ deep: true, w: c.width, h: c.height, d: d.buffer, pref: SHEET_FMT.id, id }, [d.buffer]);
+  } catch (e) { wBusy = false; $('shoot').disabled = false; hint('Camera error. Tap Scan again'); }
+}
+function onDeep(m) {
+  if (!cam.on) return;
+  cam.reads.push(...m.reads.map(cards => ({ cards })));
+  // photo larger than what the reader got: read the deck area once more, cut from the original in full detail
+  const o = cam.orig;
+  if (!m.crop && o && o.id === m.id && m.box) {
+    try {
+      const r = m.box, sx = r.x / o.k, sy = r.y / o.k, sw = r.w / o.k, sh = r.h / o.k, s = Math.min(1, 2400 / Math.max(sw, sh)), c = document.createElement('canvas');
+      if (s > o.k * 1.15) {
+        c.width = Math.max(1, Math.round(sw * s)); c.height = Math.max(1, Math.round(sh * s));
+        c.getContext('2d', { willReadFrequently: true }).drawImage(o.src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        const d = lumaOf(c); dropOrig(); wBusy = true; hint('Reading the deck… close-up', false);
+        clearTimeout(wDog); wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; showDecision(); }, 30000);
+        return getWorker().postMessage({ deep: true, crop: true, budget: 8000, w: c.width, h: c.height, d: d.buffer, pref: SHEET_FMT.id, id: m.id }, [d.buffer]);
+      }
+    } catch (e) {}
+  }
+  dropOrig(); cam.shots++; showDecision();
+}
+function showDecision() {
+  if (!cam.on) return;
+  const fm = Scanner.prepareFormat(SHEET_FMT), full = fm.faces.filter(x => x[0] !== 'X').length;
+  const dcs = Scanner.decide(cam.reads, fm); cam.dec = dcs; $('shoot').disabled = false;
+  if (!dcs) { hint(cam.reads.length ? 'Not readable yet. Closer, more light, tap Scan' : 'No deck code found. Fill the frame, tap Scan'); drawGuide(''); return; }
+  if (dcs.complete) return finish({ order: dcs.order, conf: 100 });
+  hint(`${dcs.nSure} / ${full} sure · tap Scan for another photo`, false); drawGuide('seen');
+  $('useAny').hidden = dcs.order.length !== full; // the person may take it as it is; the uncertain cards show in the result
+}
+$('shoot').addEventListener('click', shoot);
+$('useAny').addEventListener('click', () => { const d = cam.dec; if (d) finish({ order: d.order, conf: Math.min(99, d.nSure / d.order.length * 100) }); });
 async function loop() {
   if (!cam.on) return;
   const t0 = performance.now();
