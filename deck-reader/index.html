@@ -157,7 +157,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v17</div>
+      <div class="ver sa" id="ver">v18</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -331,7 +331,7 @@ const Scanner = (() => {
     const sp = f.refSpaces.map(m => sample(img, at(m.uc).x, at(m.uc).y));
     const darkL = (lmDark[0] + lmDark[1]) / 2, lightL = sp.reduce((a, b) => a + b, 0) / sp.length;
     const contrast = lightL - darkL; if (contrast < 25) return { fail: 'Kontrast zu gering' };
-    const thr = darkL + contrast * 0.5, maxLen = W * 1.2;
+    const thr = darkL + contrast * 0.5, maxLen = W * 0.6; // a full deck is about 0.17 code widths high: longer traces are not a deck
     const ta = trace(img, at(A.uc), d, nrm, A.uw * W, thr, contrast, maxLen);
     const tb = trace(img, at(B.uc), d, nrm, B.uw * W, thr, contrast, maxLen);
     // when one landmark trace stops early (gaps in hand-drawn marks), extend it over the other's stretch;
@@ -426,7 +426,9 @@ const Scanner = (() => {
     };
     // card thickness unknown (partial decks, zoom): try plausible thicknesses, keep the best explanation
     // coarse search over thicknesses, then refine around the best one
-    const Lhi = R / Math.max(2, opts.minCards || 2), Llo = Math.max(2, R / (f.n + 2));
+    // a card is about 0.29 mm thick: at most 4x that (in rows) is still plausible; thicker tries only cost time
+    const cardRows = (f.physicalCompressedStackHeight52CardsMM || 15) / 52 / f.totalMM * W * R / H;
+    const Llo = Math.max(2, R / (f.n + 2)), Lhi = Math.max(Llo * 1.2, Math.min(R / Math.max(2, opts.minCards || 2), cardRows * 4));
     let bestRun = null;
     const tryL = Lc => { const run = dp(Math.round(Lc * 10) / 10); if (!bestRun || run.score > bestRun.score) bestRun = run; };
     for (let Lc = Llo; Lc <= Lhi; Lc *= 1.12) tryL(Lc);
@@ -448,11 +450,15 @@ const Scanner = (() => {
     prepareFormat(f);
     const { w, h } = img, diag = Math.hypot(w, h), cx = w / 2, cy = h / 2;
     const minPx = opts.minPx || Math.max(60, Math.min(w, h) * 0.08);
-    const hits = [], maxHits = opts.maxHits || 24;
+    const hits = [], maxHits = opts.maxHits || 24, pool = opts.pool || 1;
+    // Lines across the stack (through the bit dashes of neighbouring cards) can mimic the landmark pattern, but they are
+    // only as long as the stack is high. The real code runs along the whole card edge: collect more candidates, keep the longest.
+    const pick = (hs, lines) => { if (pool > 1) { hs = hs.slice().sort((a, b) => b.W - a.W).slice(0, maxHits); } return { hits: hs, lines }; };
     const angles = []; for (let a = 0; a < 180; a += 2) angles.push(a);
     const offs = []; for (let o = 0; o <= diag / 2; o += 9) { offs.push(o); if (o) offs.push(-o); }
     let lines = 0;
     for (const o of offs) {
+      if (opts.deadline && performance.now() > opts.deadline) break;
       for (const a of angles) {
         const th = a * Math.PI / 180, d = { x: Math.cos(th), y: Math.sin(th) }, nm = { x: -d.y, y: d.x };
         const ox = cx + nm.x * o, oy = cy + nm.y * o;
@@ -475,10 +481,10 @@ const Scanner = (() => {
         // skip near-duplicate hits (same place & angle)
         if (hits.some(hh => Math.hypot(hh.p.x - p.x, hh.p.y - p.y) < 6 && Math.abs(hh.a - a) < 5)) continue;
         hits.push({ p, d: dd, W: m.W, a, score: m.score });
-        if (hits.length >= maxHits) return { hits, lines };
+        if (hits.length >= maxHits * pool) return pick(hits, lines);
       }
     }
-    return { hits, lines };
+    return pick(hits, lines);
   }
 
   // History Cache Merge: link counts across all decoded results -> single ordered deck + confidence factor
@@ -529,13 +535,29 @@ const Scanner = (() => {
     return { kept, rejected: decoded.length - kept.length, order: m.order, conf: m.conf };
   }
 
+  // First as before (first hits found from the centre out). Is that weak, a second pass prefers the longest code lines:
+  // lines across the stack can mimic the landmarks and crowd out the real code. The better reading wins, so never worse.
   function scan(img, f, opts = {}) {
+    const a = scanOnce(img, f, { ...opts, pool: 1 });
+    if (!a.hits.length || a.order && a.conf >= 95 && a.decoded.length >= 3 && a.order.length >= f.n - 3) return a;
+    const b = scanOnce(img, f, { ...opts, pool: 4, deadline: performance.now() + (opts.budget || 1500) }); // time-boxed
+    // more cards wins; with as many cards, the higher confidence
+    const sc = r => r.order && r.decoded.length >= 2 ? r.order.length * 1000 + r.conf : r.order ? r.conf : -1;
+    if (sc(b) > sc(a)) { b.ms += a.ms; return b; }
+    a.ms += b.ms; return a;
+  }
+  function scanOnce(img, f, opts = {}) {
     prepareFormat(f);
     const t0 = performance.now();
     const { hits, lines } = search(img, f, opts);
     const minCards = Math.min(f.minCardCount, opts.minCards || 5);
     const decoded = [], fails = {};
     for (const hh of hits) {
+      if (opts.deadline && performance.now() > opts.deadline) break;
+      if (opts.pool > 1) { // second pass only: enough readings, or these long lines do not decode: save the time
+        if (decoded.length >= 8) break;
+        const nFail = Object.values(fails).reduce((x, y) => x + y, 0); if (nFail >= (decoded.length ? 12 : 8)) break;
+      }
       const r = decodeHit(img, f, hh, { minCards: minCards });
       if (r.fail) { fails[r.fail] = (fails[r.fail] || 0) + 1; continue; }
       if (r.cards.length < minCards) { fails['Zu wenige Karten'] = (fails['Zu wenige Karten'] || 0) + 1; continue; }
