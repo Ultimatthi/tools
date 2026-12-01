@@ -157,7 +157,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v18</div>
+      <div class="ver sa" id="ver">v19</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -244,7 +244,7 @@ const Scanner = (() => {
   }
 
   // Try to recognise the landmark pattern on one search line profile
-  function matchLine(prof, f, minPx) {
+  function matchLine(prof, f, minPx, opts = {}) {
     const n = prof.length, r = 60;
     const mn = slide(prof, r, true), mx = slide(prof, r, false);
     const dark = new Uint8Array(n), pre = new Int32Array(n + 1);
@@ -268,12 +268,13 @@ const Scanner = (() => {
           if (Math.abs((e0 - s0) - first.uw * W) > Math.max(3, first.uw * W * 0.45)) continue;
           if (Math.abs((e1 - s1) - last.uw * W) > Math.max(3, last.uw * W * 0.45)) continue;
           const pos = u => flip ? e1 - u * W : s0 + u * W;
-          let score = 0, cnt = 0, ok = true;
+          let score = 0, cnt = 0, ok = true, weak = 0;
           for (const m of f.marks) {
             if (m.t === 'B') continue;
             const a = pos(m.u0 + m.uw * 0.2), b = pos(m.u1 - m.uw * 0.2);
             const fr = frac(Math.min(a, b), Math.max(a, b)), v = m.t === 'L' ? fr : 1 - fr;
-            if (v < 0.7) { ok = false; break; }
+            // hand-drawn marks: one landmark may be thinner or wavier than drawn on the sheet
+            if (v < 0.7 && !(opts.loose && m.t === 'L' && v >= 0.45 && !weak++)) { ok = false; break; }
             score += v; cnt++;
           }
           if (!ok) continue;
@@ -453,7 +454,15 @@ const Scanner = (() => {
     const hits = [], maxHits = opts.maxHits || 24, pool = opts.pool || 1;
     // Lines across the stack (through the bit dashes of neighbouring cards) can mimic the landmark pattern, but they are
     // only as long as the stack is high. The real code runs along the whole card edge: collect more candidates, keep the longest.
-    const pick = (hs, lines) => { if (pool > 1) { hs = hs.slice().sort((a, b) => b.W - a.W).slice(0, maxHits); } return { hits: hs, lines }; };
+    // The real code is hit by many parallel lines (one per card row) of the same length: rank by support times length.
+    const pick = (hs, lines) => {
+      if (pool > 1) {
+        const da = (a, b) => { const x = Math.abs(a - b) % 180; return Math.min(x, 180 - x); };
+        hs.forEach(h => { h.sup = hs.filter(o => da(o.a, h.a) <= 4 && Math.abs(o.W - h.W) <= 0.06 * h.W).length; });
+        hs = hs.slice().sort(opts.loose ? (a, b) => b.sup * b.W - a.sup * a.W : (a, b) => b.W - a.W).slice(0, maxHits);
+      }
+      return { hits: hs, lines };
+    };
     const angles = []; for (let a = 0; a < 180; a += 2) angles.push(a);
     const offs = []; for (let o = 0; o <= diag / 2; o += 9) { offs.push(o); if (o) offs.push(-o); }
     let lines = 0;
@@ -473,7 +482,7 @@ const Scanner = (() => {
         const len = Math.floor(t1 - t0), prof = new Float32Array(len);
         for (let k = 0; k < len; k++) prof[k] = sample(img, ox + d.x * (t0 + k), oy + d.y * (t0 + k));
         lines++;
-        const m = matchLine(prof, f, minPx);
+        const m = matchLine(prof, f, minPx, opts);
         if (!m) continue;
         const start = m.flip ? m.s + m.W : m.s; // pixel position (along line) of u=0
         const dd = m.flip ? { x: -d.x, y: -d.y } : d;
@@ -538,6 +547,9 @@ const Scanner = (() => {
   // First as before (first hits found from the centre out). Is that weak, a second pass prefers the longest code lines:
   // lines across the stack can mimic the landmarks and crowd out the real code. The better reading wins, so never worse.
   function scan(img, f, opts = {}) {
+    // rescue: for photos the normal passes cannot read (hand-drawn, uneven marks): many more candidate lines, ranked by how many
+    // parallel neighbours of the same length they have, one thin landmark allowed. Time-boxed.
+    if (opts.rescue) return scanOnce(img, f, { ...opts, pool: 16, loose: true, deadline: performance.now() + (opts.budget || 1500) });
     const a = scanOnce(img, f, { ...opts, pool: 1 });
     if (!a.hits.length || a.order && a.conf >= 95 && a.decoded.length >= 3 && a.order.length >= f.n - 3) return a;
     const b = scanOnce(img, f, { ...opts, pool: 4, deadline: performance.now() + (opts.budget || 1500) }); // time-boxed
@@ -570,15 +582,23 @@ const Scanner = (() => {
   }
 
   // Box around the code lines found in a small pass, with room for the whole deck around them
-  function roi(hits, w, h) {
+  function roi(hits, w, h, wide) {
     const mid = hits.map(t => ({ x: t.p.x + t.d.x * t.W / 2, y: t.p.y + t.d.y * t.W / 2 }));
     const med = a => a.slice().sort((u, v) => u - v)[a.length >> 1];
     const cx = med(mid.map(q => q.x)), cy = med(mid.map(q => q.y)), R = 0.15 * Math.max(w, h);
-    const near = mid.filter(q => Math.hypot(q.x - cx, q.y - cy) < R);
+    const nearI = mid.map((q, i) => i).filter(i => Math.hypot(mid[i].x - cx, mid[i].y - cy) < R), near = nearI.map(i => mid[i]);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const q of near) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
     const m = Math.max(x1 - x0, y1 - y0) * 0.5 + 0.06 * Math.max(w, h);
     x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w, x1 + m); y1 = Math.min(h, y1 + m);
+    // parallel hits along one long code all have their middle in one spot: also cover their whole length and the stack height
+    if (wide) for (const i of nearI) {
+      const t = hits[i], n = { x: -t.d.y, y: t.d.x }, e = 0.05 * t.W, k = 0.3 * t.W;
+      for (const [u, v] of [[-e, -k], [-e, k], [t.W + e, -k], [t.W + e, k]]) {
+        const x = t.p.x + t.d.x * u + n.x * v, y = t.p.y + t.d.y * u + n.y * v;
+        x0 = Math.max(0, Math.min(x0, x)); y0 = Math.max(0, Math.min(y0, y)); x1 = Math.min(w, Math.max(x1, x)); y1 = Math.min(h, Math.max(y1, y));
+      }
+    }
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
   // Luma crop of a region, box-averaged down so the longer side is at most maxSide
@@ -1010,16 +1030,29 @@ function getWorker() {
   const src = $('decksSrc').textContent + '\n' + $('scannerSrc').textContent + `
 onmessage = e => {
   const { w, h, d, pref, id, zoomJob, hi, baseScore } = e.data, full = { w, h, d: new Uint8Array(d) };
-  const tryAll = (im, pid, mh = 14) => { // only the one deck format
-    const f = DECKS.find(f => f.id === pid) || DECKS[0], r = Scanner.scan(im, f, { maxHits: mh });
+  const tryAll = (im, pid, mh = 14, rescue) => { // only the one deck format
+    const f = DECKS.find(f => f.id === pid) || DECKS[0], r = Scanner.scan(im, f, { maxHits: mh, rescue });
     return { score: r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01, f, r };
   };
   const real = (f, o) => new Set((o || []).filter(i => f.faces[i % f.faces.length][0] !== 'X').map(i => i % f.faces.length)).size;
   const md = a => a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : 0; 
   const send = (b, zoom, partial) => { const r = b.r; postMessage({ partial, fid: b.f.id, order: r.order || null, conf: r.conf || 0, n: r.decoded.length, hits: r.hits.length, zoom, id, sharp: md(r.decoded.map(x => x.sharp || 0)), q: md(r.decoded.map(x => x.meanQ || 0)), readings: r.decoded.map(x => x.cards.map(c => ({ i: c.i }))) }); };
+  // rescue only when the normal reading is weak; it only replaces it with more cards (or as many, more sure)
+  const cards = b => b && b.r.order && b.r.decoded.length >= 2 ? real(b.f, b.r.order) * 1000 + b.r.conf : -1;
+  const weak = b => !(b && b.r.order && b.r.conf >= 95 && real(b.f, b.r.order) >= b.f.faces.filter(x => x[0] !== 'X').length - 1);
+  const rescue = (im, normal, zoom) => {
+    if (!weak(normal)) return normal;
+    let r = tryAll(im, pref, 24, true);
+    if (zoom && r.r.hits.length) { // locate on the reduced photo, read again from a sharper crop along the whole code
+      const sc = r.r.hits.map(t => ({ p: { x: t.p.x / im.s, y: t.p.y / im.s }, d: t.d, W: t.W / im.s }));
+      const z = Scanner.crop(full, Scanner.roi(sc, w, h, true), 2400);
+      if (z.s > im.s * 1.15) { const r2 = tryAll(z, pref, 24, true); if (cards(r2) > cards(r)) r = r2; }
+    }
+    return cards(r) > cards(normal) ? r : normal;
+  };
   if (zoomJob) { // crop around the code, cut by the page out of the photo in full resolution
-    const b = tryAll(Scanner.crop(full, { x: 0, y: 0, w, h }, 2400), pref, 24);
-    return send(b.score > (baseScore || 0) ? b : { f: b.f, r: { hits: b.r.hits, decoded: [] } }, zoomJob, false); // only when it beats the quick answer
+    const im = Scanner.crop(full, { x: 0, y: 0, w, h }, 2400), b0 = tryAll(im, pref, 24), b = rescue(im, b0.score > (baseScore || 0) ? b0 : null, false) || b0;
+    return send(b !== b0 || b.score > (baseScore || 0) ? b : { f: b.f, r: { hits: b.r.hits, decoded: [] } }, zoomJob, false); // only when it beats the quick answer
   }
   const base = Scanner.crop(full, { x: 0, y: 0, w, h }, 2400);
   let best = tryAll(base, pref);
@@ -1027,16 +1060,27 @@ onmessage = e => {
   // Deck small in the frame: read again from a full-resolution crop around the code
   if (r0.hits.length && !(r0.order && r0.conf >= 95 && real(best.f, r0.order) >= full52)) {
     const sc = r0.hits.map(t => ({ p: { x: t.p.x / base.s, y: t.p.y / base.s }, d: t.d, W: t.W / base.s }));
-    const box = Scanner.roi(sc, w, h);
-    if (hi > 1 && Math.max(box.w, box.h) < 2400) { // the page holds the photo in more detail than it sent: let it cut the crop from there
-      send(best, 1, true); return postMessage({ partial: true, id, roi: box, baseScore: best.score, fid: best.f.id, hits: r0.hits.length, order: null, n: 0, conf: 0, readings: [] });
+    let box = Scanner.roi(sc, w, h);
+    if (hi > 1) { // the page holds the photo in more detail than it sent: let it cut the crop from there
+      if (weak(best)) { // weak reading: locate the code with the rescue pass too, and cut a crop that covers both guesses
+        const rr = tryAll(base, pref, 24, true);
+        if (rr.r.hits.length) {
+          const b2 = Scanner.roi(rr.r.hits.map(t => ({ p: { x: t.p.x / base.s, y: t.p.y / base.s }, d: t.d, W: t.W / base.s })), w, h, true);
+          const x0 = Math.min(box.x, b2.x), y0 = Math.min(box.y, b2.y); box = { x: x0, y: y0, w: Math.max(box.x + box.w, b2.x + b2.w) - x0, h: Math.max(box.y + box.h, b2.y + b2.h) - y0 };
+        }
+        if (cards(rr) > cards(best)) best = rr;
+      }
+      if (Math.max(box.w, box.h) < 2400) { send(best, 1, true); return postMessage({ partial: true, id, roi: box, baseScore: best.score, fid: best.f.id, hits: r0.hits.length, order: null, n: 0, conf: 0, readings: [] }); }
     }
     const z = Scanner.crop(full, box, 2400);
     if (z.s > base.s * 1.3 || z.w * z.h < base.w * base.h * 0.6) {
       send(best, 1, true); // quick answer first, the zoomed read follows
-      const b2 = tryAll(z, best.f.id, 24); return send(b2.score > best.score ? b2 : { f: best.f, r: { hits: r0.hits, decoded: [] } }, z.s / base.s, false);
+      const b2 = tryAll(z, best.f.id, 24), fin = b2.score > best.score ? b2 : null, rs = rescue(base, fin || best, true);
+      return send(rs !== (fin || best) ? rs : fin || { f: best.f, r: { hits: r0.hits, decoded: [] } }, z.s / base.s, false);
     }
   }
+  const rs = rescue(base, best, true);
+  if (rs !== best) { send(best, 1, true); return send(rs, 1, false); }
   send(best, 1, false);
 };`;
   worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
@@ -1075,7 +1119,7 @@ async function loop() {
       c.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, c.width, c.height);
       const d = lumaOf(c), id = ++cam.shot;
       dropOrig(); if (k < 1) cam.orig = { id, src, k }; else if (src.close) src.close(); // photos above 4096 px: keep the original for the detail crop
-      wBusy = true; clearTimeout(wDog); wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; dropOrig(); }, 15000);
+      wBusy = true; clearTimeout(wDog); wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; dropOrig(); }, 30000);
       getWorker().postMessage({ w: c.width, h: c.height, d: d.buffer, pref: SHEET_FMT.id, id, hi: 1 / k }, [d.buffer]);
     } catch (e) { wBusy = false; }
   }
