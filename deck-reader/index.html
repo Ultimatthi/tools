@@ -159,7 +159,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v20</div>
+      <div class="ver sa" id="ver">v21</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -396,14 +396,16 @@ const Scanner = (() => {
   function deep(full, f, opts = {}) {
     prepareFormat(f);
     const t0 = performance.now(), budget = opts.budget || 9000, reads = [], boxes = [];
-    const analyze = (im, n) => {
+    // hi: the same area in more detail; lines are searched on im (fast), but read on hi (every pixel the photo has)
+    const analyze = (im, n, hi) => {
+      const k = hi ? hi.s / im.s : 1, rd = hi || im, up = t => k === 1 ? t : { ...t, p: { x: t.p.x * k, y: t.p.y * k }, W: t.W * k };
       const { hits } = search(im, f, { maxHits: 24, pool: 16, loose: true, all: true, deadline: t0 + budget * 0.6 });
       const pickN = (arr) => arr.slice(0, n);
       const cand = [...new Set([...pickN(hits), ...pickN(hits.slice().sort((a, b) => b.W - a.W)), ...pickN(hits.slice().sort((a, b) => b.sup * b.W - a.sup * a.W))])];
       const ok = [];
       for (const h of cand) {
         if (performance.now() - t0 > budget || ok.length >= 16) break;
-        const d = decodeHit(im, f, h, { minCards: 5, full52: true });
+        const d = decodeHit(rd, f, up(h), { minCards: 5, full52: true });
         const r = d.deck52; if (!r) continue;
         const weak = r.cards.filter(c => c.q < 0.3).length;
         if (r.meanQ >= 0.5 && weak <= 12) { reads.push({ cards: r.cards.map(c => ({ i: c.i, q: c.q })), meanQ: r.meanQ, sharp: d.sharp || 0 }); ok.push(h); }
@@ -416,8 +418,8 @@ const Scanner = (() => {
     if (use.length && !enough) {
       const box = roi(use.map(t => ({ p: { x: t.p.x / base.s, y: t.p.y / base.s }, d: t.d, W: t.W / base.s })), full.w, full.h, true);
       boxes.push(box);
-      const z = crop(full, box, 2400);
-      if (z.s > base.s * 1.15 && performance.now() - t0 < budget * 0.7) analyze(z, 10);
+      const z = crop(full, box, 2400), zHi = crop(full, box, opts.maxSide || 3600);
+      if (zHi.s > base.s * 1.15 && performance.now() - t0 < budget * 0.7) analyze(z, 10, zHi.s > z.s * 1.1 ? zHi : null);
     }
     return { reads, box: boxes[0] || null, ms: performance.now() - t0 };
   }
@@ -1274,7 +1276,7 @@ function onDeep(m) {
   const o = cam.orig;
   if (!m.crop && o && o.id === m.id && m.box) {
     try {
-      const r = m.box, sx = r.x / o.k, sy = r.y / o.k, sw = r.w / o.k, sh = r.h / o.k, s = Math.min(1, 2400 / Math.max(sw, sh)), c = document.createElement('canvas');
+      const r = m.box, sx = r.x / o.k, sy = r.y / o.k, sw = r.w / o.k, sh = r.h / o.k, s = Math.min(1, 3600 / Math.max(sw, sh)), c = document.createElement('canvas');
       if (s > o.k * 1.15) {
         c.width = Math.max(1, Math.round(sw * s)); c.height = Math.max(1, Math.round(sh * s));
         c.getContext('2d', { willReadFrequently: true }).drawImage(o.src, sx, sy, sw, sh, 0, 0, c.width, c.height);
