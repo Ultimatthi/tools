@@ -159,7 +159,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v23</div>
+      <div class="ver sa" id="ver">v24</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -292,7 +292,7 @@ const Scanner = (() => {
   }
 
   // Follow one landmark from the search line outwards, re-centering on the darkest window each step
-  function trace(img, c, d, nrm, wPx, thr, contrast, maxLen, padF = 0.05) {
+  function trace(img, c, d, nrm, wPx, thr, contrast, maxLen, padF = 0.05, sides = null) {
     const half = Math.round(wPx / 2 + Math.max(4, wPx * 0.6)), win = Math.max(2, Math.round(wPx * 0.6));
     const res = { 1: [], [-1]: [] };
     for (const dir of [1, -1]) {
@@ -304,7 +304,9 @@ const Scanner = (() => {
         let bestS = sum, bestK = 0;
         for (let k = win; k < seg.length; k++) { sum += seg[k] - seg[k - win]; if (sum < bestS) { bestS = sum; bestK = k - win + 1; } }
         const mean = bestS / win; let edge = 0; for (const v of seg) if (v > edge) edge = v;
-        const good = mean < thr && edge - mean > contrast * 0.4;
+        let good = mean < thr && edge - mean > contrast * 0.4;
+        // still on the deck: beside the landmark lies the white card edge (a dark background beside a deck ends the trace)
+        if (good && sides) { const o = off + bestK + win / 2 - 0.5 - half; let lt = 0; for (const so of sides) lt = Math.max(lt, sample(img, bx + d.x * (o + so), by + d.y * (o + so))); good = lt > thr; }
         if (!good) { if (++miss > 6) break; /* tolerate small gaps between groups of cards */ res[dir].push(null); continue; }
         miss = 0;
         const shift = bestK + win / 2 - 0.5 - half;
@@ -416,10 +418,17 @@ const Scanner = (() => {
       const ok = [];
       for (const h of cand) {
         if (performance.now() - t0 > budget || ok.length >= 16) break;
-        const d = decodeHit(rd, f, up(h), { minCards: 5, full52: true, shift: opts.shift ?? 1, shiftPen: opts.shiftPen });
-        const r = d.deck52; if (!r) continue;
-        const weak = r.cards.filter(c => c.q < 0.3).length;
-        if (r.meanQ >= 0.5 && weak <= 12) { reads.push({ cards: r.cards.map(c => ({ i: c.i, q: c.q, wm: c.wm })), meanQ: r.meanQ, sharp: d.sharp || 0 }); ok.push(h); }
+        // the deck outline follows the landmarks as before; only when that reading fails, again with the white card edge
+        // beside the landmarks required (stops at a dark background below or above the deck, e.g. a hand or dark cloth)
+        let best = null;
+        for (const noSides of [true, false]) {
+          if (best) break;
+          const d = decodeHit(rd, f, up(h), { minCards: 5, full52: true, shift: opts.shift ?? 1, shiftPen: opts.shiftPen, noSides });
+          const r = d.deck52; if (!r) continue;
+          const weak = r.cards.filter(c => c.q < 0.3).length;
+          if (r.meanQ >= 0.5 && weak <= 12) best = { r, d };
+        }
+        if (best) { const { r, d } = best; reads.push({ cards: r.cards.map(c => ({ i: c.i, q: c.q, wm: c.wm })), meanQ: r.meanQ, sharp: d.sharp || 0 }); ok.push(h); }
       }
       return { hits, ok };
     };
@@ -499,8 +508,10 @@ const Scanner = (() => {
     const darkL = (lmDark[0] + lmDark[1]) / 2, lightL = sp.reduce((a, b) => a + b, 0) / sp.length;
     const contrast = lightL - darkL; if (contrast < 25) return { fail: 'Kontrast zu gering' };
     const thr = darkL + contrast * 0.5, maxLen = W * 0.6; // a full deck is about 0.17 code widths high: longer traces are not a deck
-    const ta = trace(img, at(A.uc), d, nrm, A.uw * W, thr, contrast, maxLen, opts.full52 ? 0.12 : 0.05);
-    const tb = trace(img, at(B.uc), d, nrm, B.uw * W, thr, contrast, maxLen, opts.full52 ? 0.12 : 0.05);
+    // the spaces on both sides of each inner landmark (their centres, in px from the landmark centre)
+    const sideOf = m => { const i = f.marks.indexOf(m), o = []; for (const j of [i - 1, i + 1]) if (f.marks[j] && f.marks[j].t === 'S') o.push((f.marks[j].uc - m.uc) * W); return o.length ? o : null; };
+    const ta = trace(img, at(A.uc), d, nrm, A.uw * W, thr, contrast, maxLen, opts.full52 ? 0.12 : 0.05, opts.full52 && !opts.noSides ? sideOf(A) : null);
+    const tb = trace(img, at(B.uc), d, nrm, B.uw * W, thr, contrast, maxLen, opts.full52 ? 0.12 : 0.05, opts.full52 && !opts.noSides ? sideOf(B) : null);
     // when one landmark trace stops early (gaps in hand-drawn marks), extend it over the other's stretch;
     // such readings must then decode more cleanly to count
     let extended = false;
