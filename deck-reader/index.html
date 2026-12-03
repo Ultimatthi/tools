@@ -159,7 +159,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v22</div>
+      <div class="ver sa" id="ver">v23</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -348,10 +348,18 @@ const Scanner = (() => {
   // Split the rows into exactly 52 card bands of near-even thickness (rows outside the deck at both ends are skipped),
   // then give every band its card so that each card is used exactly once and the total fit is best.
   // P: prefix sums of per-row fit (-1..1) for each code, R rows, K codes. Returns null when the rows do not look like a full deck.
-  function full52(P, R, K, f) {
+  function full52(Ps, R, K, f) {
+    if (!Array.isArray(Ps)) Ps = [Ps];
     const real = []; for (let i = 0; i < f.n; i++) if (f.faces[i][0] !== 'X') real.push(i);
     const N = real.length; if (N < 20 || R < N * 2) return null;
-    const segFit = (s, e) => { let b = -1e9; for (const i of real) { const v = P[e * K + i] - P[s * K + i]; if (v > b) b = v; } return b; };
+    const band = (s, e, i) => { let b = -1e9; for (const P of Ps) { const v = P[e * K + i] - P[s * K + i]; if (v > b) b = v; } return b; };
+    // best fit of rows s..e over all cards (and shifts), cached: the thickness tries below ask for the same bands again
+    const maxL = Math.ceil(R / N * 1.4) + 1, fitC = new Float32Array((R + 1) * (maxL + 1)).fill(NaN);
+    const segFit = (s, e) => {
+      const key = s * (maxL + 1) + (e - s); if (e - s <= maxL && !Number.isNaN(fitC[key])) return fitC[key];
+      let b = -1e9; for (const P of Ps) for (const i of real) { const v = P[e * K + i] - P[s * K + i]; if (v > b) b = v; }
+      if (e - s <= maxL) fitC[key] = b; return b;
+    };
     let best = null;
     for (let frac = 0.62; frac <= 1.0001; frac += 0.02) {
       const L = frac * R / N; if (L < 2) continue;
@@ -378,7 +386,7 @@ const Scanner = (() => {
     }
     if (!best) return null;
     const b = best.bounds, S = [];
-    for (let k = 0; k < N; k++) { const len = b[k + 1] - b[k]; S.push(real.map(i => (P[b[k + 1] * K + i] - P[b[k] * K + i]) / len)); }
+    for (let k = 0; k < N; k++) { const len = b[k + 1] - b[k]; S.push(real.map(i => band(b[k], b[k + 1], i) / len)); }
     const col = hungarian(S.map(r => r.map(v => -v)));
     const cards = [];
     let sum = 0, forced = 0;
@@ -388,6 +396,9 @@ const Scanner = (() => {
       if (top !== j) forced++;
       sum += q; cards.push({ i: real[j], q, margin: q - alt, wt: b[k + 1] - b[k], r: (b[k] + b[k + 1]) / 2 });
     }
+    // weak bands: how much better each card fits its own band than any other weakly read card would (a swap among them)
+    const weak = []; for (let k = 0; k < N; k++) if (S[k][col[k]] < 0.4) weak.push(col[k]);
+    for (let k = 0; k < N; k++) { let a = -1e9; for (const j of weak) if (j !== col[k] && S[k][j] > a) a = S[k][j]; cards[k].wm = a < -1e8 ? 1 : cards[k].q - a; }
     return { cards, meanQ: sum / N, forced, fit: best.score, L: best.L };
   }
   // Thorough reading of one photo for a full deck: one wide search, the candidate lines ranked three ways
@@ -405,10 +416,10 @@ const Scanner = (() => {
       const ok = [];
       for (const h of cand) {
         if (performance.now() - t0 > budget || ok.length >= 16) break;
-        const d = decodeHit(rd, f, up(h), { minCards: 5, full52: true });
+        const d = decodeHit(rd, f, up(h), { minCards: 5, full52: true, shift: opts.shift ?? 1, shiftPen: opts.shiftPen });
         const r = d.deck52; if (!r) continue;
         const weak = r.cards.filter(c => c.q < 0.3).length;
-        if (r.meanQ >= 0.5 && weak <= 12) { reads.push({ cards: r.cards.map(c => ({ i: c.i, q: c.q })), meanQ: r.meanQ, sharp: d.sharp || 0 }); ok.push(h); }
+        if (r.meanQ >= 0.5 && weak <= 12) { reads.push({ cards: r.cards.map(c => ({ i: c.i, q: c.q, wm: c.wm })), meanQ: r.meanQ, sharp: d.sharp || 0 }); ok.push(h); }
       }
       return { hits, ok };
     };
@@ -426,7 +437,7 @@ const Scanner = (() => {
   // Decision over readings of the full deck (from one or several photos). Each reading keeps only its clearly read cards
   // (cards forced into a band without evidence are dropped there); the order follows the card-to-card links most readings show.
   // A position is sure when, among the readings that read both cards clearly, at least 3 and 75 % show that link, on both sides.
-  // Cards no reading saw clearly are put where the forced readings place them, and stay unsure.
+  // Cards read clearly only now and then are put where the full readings place them (each card is in the deck exactly once).
   function decide(reads, f) {
     prepareFormat(f);
     const CLEAR = 0.4, full = f.faces.filter(x => x[0] !== 'X').length;
@@ -448,14 +459,30 @@ const Scanner = (() => {
     const clearPrev = c => { const cnt = new Map(); seqs.forEach(q => { const k = q.indexOf(c); if (k < 0) return; const pv = k ? q[k - 1] : 'H'; cnt.set(pv, (cnt.get(pv) || 0) + 1); }); return cnt; };
     const forcedPrev = c => { const cnt = new Map(); keepR.forEach(r => { const k = r.cards.findIndex(x => x.i === c); if (k < 0) return; const pv = k ? r.cards[k - 1].i : 'H'; cnt.set(pv, (cnt.get(pv) || 0) + 1); }); return cnt; };
     const place = (c, cnt) => { let bp = null, bc = 0; for (const [pv, n] of cnt) if ((pv === 'H' || o.includes(pv)) && n > bc) { bc = n; bp = pv; } if (bp === null) return false; o.splice(bp === 'H' ? 0 : o.indexOf(bp) + 1, 0, c); return true; };
-    for (let round = 0, left = missing.slice(); round < 4 && left.length; round++) left = left.filter(c => !place(c, clearPrev(c)));
+    // a card read clearly only now and then goes where the full readings put it, not where those few clear readings do
+    // (the clear readings count when at least 3 of them, and 60 % of them, agree on the predecessor)
+    const clearWeak = c => { const cnt = clearPrev(c); let top = 0, tot = 0; for (const v of cnt.values()) { tot += v; if (v > top) top = v; } return !(top >= 3 && top >= 0.6 * tot); };
+    for (let round = 0, left = missing.slice(); round < 4 && left.length; round++) left = left.filter(c => { const fr = clearWeak(c); if (!place(c, fr ? forcedPrev(c) : clearPrev(c))) return true; if (fr) guessed.add(c); return false; });
     for (const c of real.filter(i => !o.includes(i))) { if (!place(c, forcedPrev(c))) o.push(c); guessed.add(c); }
     // support counts only true neighbours of the full reading (a card skipped there as unclear breaks the link)
     const fl = keepR.map(r => links(r.cards.map(c => c.i))), fe = keepR.map(r => [r.cards[0].i, r.cards[r.cards.length - 1].i]);
     const linkSup = (a, b) => { let n = 0, s = 0; seqs.forEach((q, j) => { if (sets[j].has(a) && sets[j].has(b)) { n++; if (fl[j].has(a + '>' + b)) s++; } }); return { s, n }; };
     const endSup = (c, first) => { let n = 0, s = 0; seqs.forEach((q, j) => { if (sets[j].has(c)) { n++; if (fe[j][first ? 0 : 1] === c) s++; } }); return { s, n }; };
     const ok = x => x.s >= 3 && x.s >= 0.75 * x.n;
-    const sure = o.map((c, k) => !guessed.has(c) && ok(k ? linkSup(o[k - 1], c) : endSup(c, true)) && ok(k < o.length - 1 ? linkSup(c, o[k + 1]) : endSup(c, false)));
+    // by exclusion: a card the readings could not read clearly is still sure when nearly all full readings put it between
+    // the same two neighbours and it fits its band clearly better than any other weakly read card (no swap among them)
+    const nR = keepR.length, okF = x => x.s >= 4 && x.s >= 0.8 * nR;
+    const fullSup = (a, b) => ({ s: fl.reduce((t, l) => t + (l.has(a + '>' + b) ? 1 : 0), 0) });
+    const fullEnd = (c, first) => ({ s: fe.reduce((t, e) => t + (e[first ? 0 : 1] === c ? 1 : 0), 0) });
+    const wmOk = c => { const v = []; keepR.forEach(r => { const x = r.cards.find(y => y.i === c); if (x && x.wm !== undefined) v.push(x.wm); }); if (v.length < 4) return false; v.sort((a, b) => a - b); return v[Math.floor(v.length * 0.25)] >= 0.1 && medQ(c) >= 0.2; };
+    const medQ = c => { const v = []; keepR.forEach(r => { const x = r.cards.find(y => y.i === c); if (x) v.push(x.q); }); v.sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : -1; };
+    // only a single uncertain card between two clearly read ones: a run of uncertain cards stays open
+    const lnk = (a, b) => ok(linkSup(a, b)) || (nR >= 6 && guessed.has(a) !== guessed.has(b) && okF(fullSup(a, b)) && wmOk(guessed.has(a) ? a : b));
+    const end = (c, first) => ok(endSup(c, first)) || (nR >= 6 && guessed.has(c) && okF(fullEnd(c, first)) && wmOk(c));
+    const sure0 = o.map((c, k) => !guessed.has(c) && ok(k ? linkSup(o[k - 1], c) : endSup(c, true)) && ok(k < o.length - 1 ? linkSup(c, o[k + 1]) : endSup(c, false)));
+    // exclusion only when the rest of the deck is already read cleanly: with a messy reading the 52 bands themselves are in doubt
+    const tidy = guessed.size <= 3 && sure0.filter(Boolean).length >= full - 8;
+    const sure = !tidy ? sure0 : o.map((c, k) => (!guessed.has(c) || wmOk(c)) && (k ? lnk(o[k - 1], c) : end(c, true)) && (k < o.length - 1 ? lnk(c, o[k + 1]) : end(c, false)));
     const nSure = sure.filter(Boolean).length;
     return { order: o, sure, nSure, conf: nSure / full * 100, n: seqs.length, complete: o.length === full && nSure === full };
   }
@@ -495,6 +522,9 @@ const Scanner = (() => {
     const cols = f.bm.map(m => (m.uc - A.uc) / (B.uc - A.uc));
     const spF = f.refSpaces.map(m => (m.uc - A.uc) / (B.uc - A.uc)), bw = f.bm[0].uw * W;
     const rows = [], thrRow = [], path = { a: [], b: [] }, XS = [-0.33, -0.22, -0.11, 0, 0.11, 0.22, 0.33];
+    // cards lie slightly shifted against each other (deck not flush, hand-drawn marks): each band may also be read
+    // shifted sideways by up to 2/3 of a mark, the code then decides which shift fits (fine profile, 19 points per mark)
+    const SHN = opts.shift ? 3 : 0, GP = 3 + 2 * SHN, rowsS = Array.from({ length: 2 * SHN + 1 }, () => []);
     for (let r = 0; r < R; r++) {
       const sN = (r + 0.5) / R, a = lerpC(cA, sN), b = lerpC(cB, sN);
       if (r % 2 === 0) { path.a.push(a); path.b.push(b); }
@@ -504,7 +534,10 @@ const Scanner = (() => {
       const dk = (sample(img, a.x, a.y) + sample(img, b.x, b.y)) / 2;
       const lt = spF.reduce((s, fr) => s + lum(fr), 0) / spF.length;
       thrRow.push((dk + lt) / 2);
-      rows.push(cols.map(lum));
+      if (!SHN) { rows.push(cols.map(lum)); continue; }
+      const prof = cols.map(fr => { const q = pt(fr), o = []; for (let g = -GP; g <= GP; g++) o.push(sample(img, q.x + ux / ul * g * 0.11 * bw, q.y + uy / ul * g * 0.11 * bw)); return o; });
+      for (let m = -SHN; m <= SHN; m++) rowsS[m + SHN].push(prof.map(o => { let t = 0; for (let g = -3; g <= 3; g++) t += o[GP + 2 * m + g]; return t / 7; }));
+      rows.push(rowsS[SHN][r]);
     }
     const th = smooth(thrRow, 3);
     // Sharpness check (4x1 kernel +1 +1 -1 -1 along each mark line)
@@ -533,16 +566,22 @@ const Scanner = (() => {
     const NC = cols.length, codes = f.idxToCode, K = codes.length;
     // per-column threshold: hand-drawn marks differ in darkness from column to column
     const colT = cols.map((_, k) => { const v = rows.map(rw => rw[k]).sort((a, b) => a - b), lo = v[Math.floor(v.length * 0.1)], hi = v[Math.floor(v.length * 0.9)], tm = th.reduce((a, b) => a + b, 0) / th.length; return hi - lo > contrast * 0.4 ? (lo + hi) / 2 : tm; });
-    const P = new Float32Array((R + 1) * K);
-    for (let r = 0; r < R; r++) {
-      const sv = rows[r].map((v, k) => Math.max(-1, Math.min(1, (0.5 * th[r] + 0.5 * colT[k] - v) / (contrast * 0.35))));
-      for (let i = 0; i < K; i++) {
-        let sc = 0; const c = codes[i];
-        for (let k = 0; k < NC; k++) sc += (c >> f.bm[k].bit & 1) ? sv[k] : -sv[k];
-        P[(r + 1) * K + i] = P[r * K + i] + sc / NC;
+    const softRow = (rw, r) => rw.map((v, k) => Math.max(-1, Math.min(1, (0.5 * th[r] + 0.5 * colT[k] - v) / (contrast * 0.35))));
+    const prefix = (rs, pen) => {
+      const P = new Float32Array((R + 1) * K);
+      for (let r = 0; r < R; r++) {
+        const sv = softRow(rs[r], r);
+        for (let i = 0; i < K; i++) {
+          let sc = 0; const c = codes[i];
+          for (let k = 0; k < NC; k++) sc += (c >> f.bm[k].bit & 1) ? sv[k] : -sv[k];
+          P[(r + 1) * K + i] = P[r * K + i] + sc / NC - pen;
+        }
       }
-    }
-    const deck52 = opts.full52 && !f.rev ? full52(P, R, K, f) : null;
+      return P;
+    };
+    const P = prefix(rows, 0);
+    const Ps = SHN ? rowsS.map((rs, j) => j === SHN ? P : prefix(rs, (opts.shiftPen ?? 0.02) * Math.abs(j - SHN))) : [P];
+    const deck52 = opts.full52 && !f.rev ? full52(Ps, R, K, f) : null;
     const dp = L => {
       const Lmin = Math.max(1, Math.floor(L * 0.6)), Lmax = Math.ceil(L * 1.5), lam = 0.35, segPen = 0.8;
       const best = new Float32Array(R + 1).fill(-1e9), from = new Int32Array(R + 1), code = new Int32Array(R + 1).fill(-1);
