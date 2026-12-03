@@ -159,7 +159,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v21</div>
+      <div class="ver sa" id="ver">v22</div>
       <div class="hint" id="hint">Fit the deck edge in the frame</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -902,7 +902,7 @@ function render() {
   const seen = new Set(order.map(base)), missing = f.faces.map((_, i) => i).filter(i => !seen.has(i) && f.faces[i][0] !== 'X');
   const conf = res.conf;
   $('st').textContent = `${order.length} cards`;
-  $('meta').innerHTML = `${conf.toFixed(0)}% confidence${conf < 70 ? ' · <span class="bad">uncertain</span>' : ''}`;
+  $('meta').innerHTML = `${conf.toFixed(0)}% confidence${conf < 100 && !img ? ' · <span class="bad">not all cards sure, check by hand</span>' : conf < 70 ? ' · <span class="bad">uncertain</span>' : ''}`;
   $('deck').innerHTML = order.map((i, k) => tile(f.faces[base(i)], f.rev && i >= f.n ? 'fu' : '', k + 1)).join('');
   $('missWrap').hidden = !missing.length;
   $('miss').innerHTML = missing.map(i => tile(f.faces[i], 'miss')).join('');
@@ -1294,11 +1294,14 @@ function showDecision() {
   const dcs = Scanner.decide(cam.reads, fm); cam.dec = dcs; $('shoot').disabled = false;
   if (!dcs) { hint(cam.reads.length ? 'Not readable yet. Closer, more light, tap Scan' : 'No deck code found. Fill the frame, tap Scan'); drawGuide(''); return; }
   if (dcs.complete) return finish({ order: dcs.order, conf: 100 });
-  hint(`${dcs.nSure} / ${full} sure · tap Scan for another photo`, false); drawGuide('seen');
-  $('useAny').hidden = dcs.order.length !== full; // the person may take it as it is; the uncertain cards show in the result
+  // taking an unfinished result is only offered when at most 2 places are open; those cards are named on the result
+  const open = full - dcs.nSure, offer = dcs.order.length === full && open <= MAX_OPEN;
+  hint(`${dcs.nSure} / ${full} sure · tap Scan for another photo` + (offer ? '' : ` (${full - MAX_OPEN} needed)`), false); drawGuide('seen');
+  $('useAny').hidden = !offer; $('useAny').textContent = `Use anyway (${open} unsure)`;
 }
 $('shoot').addEventListener('click', shoot);
-$('useAny').addEventListener('click', () => { const d = cam.dec; if (d) finish({ order: d.order, conf: Math.min(99, d.nSure / d.order.length * 100) }); });
+const MAX_OPEN = 2;
+$('useAny').addEventListener('click', () => { const d = cam.dec; if (d && d.order.length - d.nSure <= MAX_OPEN) finish({ order: d.order, conf: Math.min(99, d.nSure / d.order.length * 100), unsure: d.order.map((c, k) => d.sure[k] ? -1 : k).filter(k => k >= 0) }); });
 async function loop() {
   if (!cam.on) return;
   const t0 = performance.now();
@@ -1341,7 +1344,7 @@ function onResult(r) {
 function finish(b) {
   stopCam(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
   expected = null; reversed = false; img = null;
-  res = { format: cam.fmt || SHEET_FMT, hits: [], lines: 0, decoded: [], fails: {}, order: b.order, conf: b.conf };
+  res = { format: cam.fmt || SHEET_FMT, hits: [], lines: 0, decoded: [], fails: {}, order: b.order, conf: b.conf, unsure: b.unsure || [] };
   render();
 }
 // ---------- Hand-over between the live scan page and the artifact: the order travels in the link (#deck-…) ----------
@@ -1361,16 +1364,19 @@ function readHash(h) {
 if (!STANDALONE) { readHash(); addEventListener('hashchange', readHash); }
 else { document.body.classList.add('scanner'); startCam(); }
 // scanner: result straight into the clipboard for the artifact
+const unsureNote = () => { const un = (res && res.unsure) || [], f = res && res.format; return un.length ? 'Check by hand: ' + un.map(k => `#${k + 1} ${f.faces[res.order[k] % f.n]}`).join(', ') + '. ' : ''; };
 async function showDone() {
   $('out').hidden = true; $('stage').hidden = true; $('legend').hidden = true; $('nocam').hidden = true; $('done').hidden = false; $('doneCopy').hidden = true;
   if (!res || !res.order || !res.order.length) { $('doneN').textContent = 'No code found'; $('doneMsg').textContent = 'Closer, more light, hold still.'; return; }
-  $('doneN').textContent = `${res.order.length} cards · ${Math.round(res.conf)}%`;
+  const un = res.unsure || [], f = res.format;
+  $('doneN').textContent = un.length ? `${res.order.length} cards · ${un.length} unsure` : `${res.order.length} cards · all sure`;
+  const warn = unsureNote();
   const code = deckHash(res);
-  try { await navigator.clipboard.writeText(code); $('doneMsg').textContent = 'Copied to the clipboard. You can close the scanner and paste it in Claude.'; }
-  catch (e) { $('doneMsg').textContent = 'Tap to copy the result for Claude.'; $('doneCopy').hidden = false; }
+  try { await navigator.clipboard.writeText(code); $('doneMsg').textContent = warn + 'Copied to the clipboard. You can close the scanner and paste it in Claude.'; }
+  catch (e) { $('doneMsg').textContent = warn + 'Tap to copy the result for Claude.'; $('doneCopy').hidden = false; }
 }
 $('doneCopy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(deckHash(res)); $('doneCopy').hidden = true; $('doneMsg').textContent = 'Copied to the clipboard. You can close the scanner and paste it in Claude.'; }
+  try { await navigator.clipboard.writeText(deckHash(res)); $('doneCopy').hidden = true; $('doneMsg').textContent = unsureNote() + 'Copied to the clipboard. You can close the scanner and paste it in Claude.'; }
   catch (e) { $('doneMsg').textContent = deckHash(res); }
 });
 $('again').addEventListener('click', () => { $('done').hidden = true; startCam(); });
