@@ -159,8 +159,8 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v24</div>
-      <div class="hint" id="hint">Fit the deck edge in the frame</div>
+      <div class="ver sa" id="ver">v25</div>
+      <div class="hint" id="hint">Whole deck edge in the frame, ends visible</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
         <button class="cbtn" id="torch" type="button" hidden aria-pressed="false">Light</button>
@@ -1157,7 +1157,7 @@ async function startCam() {
   $('empty').hidden = true; cv.hidden = true; $('legend').hidden = true; $('out').hidden = true; $('cam').hidden = false;
   Object.assign(cam, { on: true, z: 1, hist: [], best: null, lastOrder: '', stable: 0, tick: 0, fmt: null, vert: false }); manualTurn = false; setZoom(1);
   cam.reads = []; cam.shots = 0; cam.dec = null; $('shoot').disabled = false; $('useAny').hidden = true;
-  drawGuide(); hint('Fill the frame with the deck edge, then tap Scan', false); // one thorough photo per tap instead of a running scan
+  drawGuide(); hint('Whole deck edge in the frame, with its ends and a little space around it, then tap Scan', false); // one thorough photo per tap instead of a running scan
 }
 function camFail(e) {
   if (STANDALONE) { $('stage').hidden = true; $('nocam').hidden = false; return; }
@@ -1342,7 +1342,7 @@ function showDecision() {
   if (!cam.on) return;
   const fm = Scanner.prepareFormat(SHEET_FMT), full = fm.faces.filter(x => x[0] !== 'X').length;
   const dcs = Scanner.decide(cam.reads, fm); cam.dec = dcs; $('shoot').disabled = false;
-  if (!dcs) { hint(cam.reads.length ? 'Not readable yet. Closer, more light, tap Scan' : 'No deck code found. Fill the frame, tap Scan'); drawGuide(''); return; }
+  if (!dcs) { hint(cam.reads.length ? 'Not readable yet. Closer, more light, tap Scan' : 'No deck code found. Whole deck edge in view, ends visible, tap Scan'); drawGuide(''); return; }
   if (dcs.complete) return finish({ order: dcs.order, conf: 100 });
   // taking an unfinished result is only offered when at most 2 places are open; those cards are named on the result
   const open = full - dcs.nSure, offer = dcs.order.length === full && open <= MAX_OPEN;
