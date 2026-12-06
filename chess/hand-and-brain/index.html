@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stockfish Hand and Brain</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<style>
+/* Ruhig wie die Fischer-Random-Auslosung: ein Grund, eine Tinte, ein weinroter runder Knopf.
+   Das Handy liegt neben dem Brett: Weiß unten, Schwarz oben (gedreht).
+   Wer am Zug ist, sieht nur die angesagte Figur. Die andere Seite bleibt leer. */
+:root {
+  --bg: #cdbfa8; --ink: #2a211a; --soft: #6b5d4c; --line: #b1a28a; --panel: #efe7da;
+  --wine: #8c1d32; --wine-h: #a8283f; --hit: #2f6b3a; --miss: #8a4a1c;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  /* Aliase für Menü und Brett */
+  --w-bg: var(--panel); --w-ink: var(--ink); --w-soft: var(--soft); --w-line: var(--line); --oracle: var(--wine);
+  --f-display: system-ui, sans-serif; --f-body: system-ui, sans-serif; --f-mono: var(--mono);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.4 system-ui, sans-serif; overflow: hidden; -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+.app { position: relative; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.app::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line); pointer-events: none; }
+.app.with-eval::after { left: 16px; }
+.half { position: relative; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 46px 18px 18px; }
+.half.black { transform: rotate(180deg); }
+
+.menu {
+  position: absolute; left: 50%; top: 50%; z-index: 4; transform: translate(-50%, -50%);
+  width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; background: var(--wine); color: #fff;
+  box-shadow: 0 0 0 6px var(--bg); transition: background .15s;
+}
+.app.with-eval .menu { left: calc(50% + 8px); }
+.menu:hover { background: var(--wine-h); }
+.menu:active { transform: translate(-50%, -50%) scale(.96); }
+
+/* Angesagte Figur */
+.stage { flex: 1; min-height: 0; width: 100%; padding: 0; border: 0; background: none; display: grid; place-items: center; border-radius: 24px; }
+.big { display: block; height: min(32vh, 72vw); max-height: 100%; aspect-ratio: 1; filter: drop-shadow(0 8px 14px rgba(42, 33, 26, .28)); pointer-events: none; }
+.big.stamp { animation: stamp .45s cubic-bezier(.2, .9, .3, 1.25); }
+@keyframes stamp { from { transform: scale(.6) rotate(-8deg); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Mitte einer Hälfte: Warten, Ergebnis, Fehler */
+.center { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+.res { font-size: clamp(44px, 9vh, 68px); font-weight: 800; letter-spacing: -.02em; line-height: 1; }
+.sub { margin: 0; color: var(--soft); }
+.msg { margin: 0; font-weight: 700; font-size: 20px; }
+.pill { min-height: 48px; padding: 0 24px; border: 0; border-radius: 999px; background: var(--wine); color: #fff; font-weight: 700; }
+.pill:hover { background: var(--wine-h); }
+.dots { display: flex; gap: 8px; }
+.dots b { width: 10px; height: 10px; border-radius: 50%; background: var(--ink); animation: blink 1s infinite ease-in-out; }
+.dots b:nth-child(2) { animation-delay: .15s; }
+.dots b:nth-child(3) { animation-delay: .3s; }
+@keyframes blink { 0%, 100% { opacity: .15; } 50% { opacity: .8; } }
+
+/* Dreischach: drei Punkte für die gegebenen Schachs */
+.pips { position: absolute; top: 18px; left: 18px; display: flex; gap: 6px; }
+.pips i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); }
+.pips i.on { background: var(--wine); border-color: var(--wine); }
+
+/* Zugeingabe */
+.entry { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.ehead { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.icon { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1.5px solid var(--line); background: transparent; display: grid; place-items: center; }
+.small { width: 40px; height: 40px; display: block; }
+.from { font-family: var(--mono); font-size: 20px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; overflow-y: auto; min-height: 0; padding-bottom: 4px; }
+.chip {
+  min-width: 64px; min-height: 54px; padding: 0 12px; border-radius: 12px;
+  border: 1.5px solid var(--line); background: rgba(255, 255, 255, .28);
+  font-family: var(--mono); font-weight: 500; font-size: 20px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+}
+.chip small { font-family: system-ui, sans-serif; font-size: 13px; color: var(--soft); font-weight: 700; }
+.chip:active { background: var(--ink); color: var(--bg); }
+.chip img { width: 42px; height: 42px; display: block; }
+
+/* Menü */
+.sheet { position: fixed; inset: 0; background: rgba(8, 14, 20, .6); display: flex; align-items: flex-end; justify-content: center; z-index: 10; }
+.sheet[hidden] { display: none; }
+.panel {
+  width: 100%; max-width: 560px; max-height: 92%; overflow-y: auto;
+  background: var(--w-bg); color: var(--w-ink);
+  border-radius: 18px 18px 0 0; padding: 16px 18px 28px;
+}
+.panel header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.panel h2 { margin: 0; font-family: var(--f-display); font-weight: 800; font-size: 24px; }
+.panel h3 { margin: 18px 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--w-soft); }
+.panel .close { min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1.5px solid var(--w-line); background: transparent; font-weight: 700; }
+.pbtns { display: grid; gap: 8px; }
+.pbtn { min-height: 48px; border-radius: 12px; border: 1.5px solid var(--w-line); background: transparent; font-weight: 700; font-size: 16px; text-align: left; padding: 0 14px; }
+.pbtn[disabled] { opacity: .4; cursor: default; }
+.pbtn.danger { color: var(--oracle); }
+.seg { display: flex; border: 1.5px solid var(--w-line); border-radius: 12px; overflow: hidden; }
+.seg button { flex: 1; min-height: 44px; border: 0; border-left: 1.5px solid var(--w-line); background: transparent; font-size: 14px; font-weight: 500; }
+.seg button:first-child { border-left: 0; }
+.seg button[aria-pressed="true"] { background: var(--w-ink); color: var(--w-bg); font-weight: 700; }
+.mrow { display: grid; grid-template-columns: 30px 1fr 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--w-line); }
+.mrow:first-child { border-top: 0; }
+.mrow .no { color: var(--w-soft); font-family: var(--f-mono); font-size: 13px; padding-top: 2px; }
+.mv .san { font-size: 15px; }
+.mv .tag { display: block; font-size: 12px; line-height: 1.25; }
+.tag.hit { color: var(--hit); font-weight: 700; }
+.tag.miss { color: var(--miss); font-family: var(--f-mono); }
+.none { margin: 0; color: var(--w-soft); font-size: 14px; }
+.credit { margin: 18px 0 0; font-size: 12px; color: var(--w-soft); }
+.credit a { color: inherit; }
+.bwrap { width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden; }
+.bwrap svg { width: 100%; height: 100%; display: block; }
+.bwrap .l { fill: #f0e4cf; } .bwrap .d { fill: #b58863; }
+.bwrap .last { fill: rgba(205, 210, 106, .6); }
+.bwrap .coord { font-family: var(--f-body); font-size: .2px; font-weight: 700; }
+.bwrap .coord.on-l { fill: #b58863; } .bwrap .coord.on-d { fill: #f0e4cf; }
+.hintp { font-size: 13px; color: var(--w-soft); margin: 8px 0 0; }
+
+/* Bewertungsbalken: Weiß wächst von unten (Seite Weiß), Schwarz von oben (Seite Schwarz) */
+.evalbar { position: fixed; left: 0; top: 0; bottom: 0; width: 16px; background: #2a211a; border-right: 2px solid var(--line); z-index: 5; overflow: hidden; }
+.evalbar[hidden] { display: none; }
+.evalbar .ew, .evmini .ew { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #f7f2ea; transition: height .5s cubic-bezier(.3, .8, .3, 1); }
+.evalbar .mid { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: var(--oracle); opacity: .75; }
+.app.with-eval { padding-left: 16px; }
+.bflex { display: flex; gap: 8px; align-items: stretch; }
+.bflex .bwrap { flex: 1; min-width: 0; }
+.evmini { position: relative; width: 18px; border-radius: 6px; overflow: hidden; background: #2a211a; }
+.evmini.flip .ew { bottom: auto; top: 0; }
+.evalbar.stale .ew { opacity: .55; }
+.evcap { margin: 8px 0 0; font-family: var(--f-mono); font-size: 14px; color: var(--w-ink); }
+
+@media (prefers-reduced-motion: reduce) { .big.stamp, .dots b { animation: none; } .evalbar .ew, .evmini .ew { transition: none; } }
+.home{width:40px;height:40px;flex:none;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;color:var(--ink);text-decoration:none}.home:hover{border-color:var(--ink)}.home svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.panel header .ttl{display:flex;align-items:center;gap:12px}
+.home.back{position:fixed;z-index:20;background:var(--bg)}.home.back{left:14px;top:50%;transform:translateY(-50%)}.app.with-eval~.home.back,body:has(.app.with-eval) .home.back{left:30px}
+body:has(.sheet:not([hidden])) .home.back{display:none}
+</style>
+</head>
+<body>
+<a class="home back" href="../index.html" aria-label="Back to menu" title="Back to menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<main class="app" id="app">
+  <section class="half black" id="hb" aria-label="Black"></section>
+  <section class="half white" id="hw" aria-label="White"></section>
+  <button class="menu" type="button" data-act="menu" id="btnMenu" aria-label="Menu" title="Menu"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+</main>
+<div class="evalbar" id="evalbar" role="img" aria-label="Evaluation" hidden><div class="ew" id="evalW"></div><div class="mid"></div></div>
+<div class="sheet" id="sheet" hidden></div>
+
+<script src="chessops.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- Konstanten ---------- */
+  // Figuren: Lichess cburnett (Colin M.L. Burnett, GPLv2+), wie in der Fischer-Random-Auslosung
+  var IMG = {"wK": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgdmlld0JveD0iMCAwIDQ1IDQ1Ij48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjEuNSI+PHBhdGggc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgZD0iTTIyLjUgMTEuNjNWNk0yMCA4aDUiLz48cGF0aCBmaWxsPSIjZmZmIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgZD0iTTIyLjUgMjVzNC41LTcuNSAzLTEwLjVjMCAwLTEtMi41LTMtMi41cy0zIDIuNS0zIDIuNWMtMS41IDMgMyAxMC41IDMgMTAuNSIvPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0xMS41IDM3YzUuNSAzLjUgMTUuNSAzLjUgMjEgMHYtN3M5LTQuNSA2LTEwLjVjLTQtNi41LTEzLjUtMy41LTE2IDRWMjd2LTMuNWMtMy41LTcuNS0xMy0xMC41LTE2LTQtMyA2IDUgMTAgNSAxMHoiLz48cGF0aCBkPSJNMTEuNSAzMGM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwbS0yMSAzLjVjNS41LTMgMTUuNS0zIDIxIDAiLz48L2c+PC9zdmc+", "wQ": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxnIGZpbGw9IiNmZmYiIGZpbGwtcnVsZT0iZXZlbm9kZCIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41Ij48cGF0aCBkPSJNOCAxMmEyIDIgMCAxIDEtNCAwIDIgMiAwIDEgMSA0IDBtMTYuNS00LjVhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAwTTQxIDEyYTIgMiAwIDEgMS00IDAgMiAyIDAgMSAxIDQgME0xNiA4LjVhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAwTTMzIDlhMiAyIDAgMSAxLTQgMCAyIDIgMCAxIDEgNCAwIi8+PHBhdGggc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIGQ9Ik05IDI2YzguNS0xLjUgMjEtMS41IDI3IDBsMi0xMi03IDExVjExbC01LjUgMTMuNS0zLTE1LTMgMTUtNS41LTE0VjI1TDcgMTR6Ii8+PHBhdGggc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIGQ9Ik05IDI2YzAgMiAxLjUgMiAyLjUgNCAxIDEuNSAxIDEgLjUgMy41LTEuNSAxLTEuNSAyLjUtMS41IDIuNS0xLjUgMS41LjUgMi41LjUgMi41IDYuNSAxIDE2LjUgMSAyMyAwIDAgMCAxLjUtMSAwLTIuNSAwIDAgLjUtMS41LTEtMi41LS41LTIuNS0uNS0yIC41LTMuNSAxLTIgMi41LTIgMi41LTQtOC41LTEuNS0xOC41LTEuNS0yNyAweiIvPjxwYXRoIGZpbGw9Im5vbmUiIGQ9Ik0xMS41IDMwYzMuNS0xIDE4LjUtMSAyMiAwTTEyIDMzLjVjNi0xIDE1LTEgMjEgMCIvPjwvZz48L3N2Zz4=", "wR": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxnIGZpbGw9IiNmZmYiIGZpbGwtcnVsZT0iZXZlbm9kZCIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41Ij48cGF0aCBzdHJva2UtbGluZWNhcD0iYnV0dCIgZD0iTTkgMzloMjd2LTNIOXptMy0zdi00aDIxdjR6bS0xLTIyVjloNHYyaDVWOWg1djJoNVY5aDR2NSIvPjxwYXRoIGQ9Im0zNCAxNC0zIDNIMTRsLTMtMyIvPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBkPSJNMzEgMTd2MTIuNUgxNFYxNyIvPjxwYXRoIGQ9Im0zMSAyOS41IDEuNSAyLjVoLTIwbDEuNS0yLjUiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBkPSJNMTEgMTRoMjMiLz48L2c+PC9zdmc+", "wB": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxnIGZpbGw9Im5vbmUiIGZpbGwtcnVsZT0iZXZlbm9kZCIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41Ij48ZyBmaWxsPSIjZmZmIiBzdHJva2UtbGluZWNhcD0iYnV0dCI+PHBhdGggZD0iTTkgMzZjMy4zOS0uOTcgMTAuMTEuNDMgMTMuNS0yIDMuMzkgMi40MyAxMC4xMSAxLjAzIDEzLjUgMiAwIDAgMS42NS41NCAzIDItLjY4Ljk3LTEuNjUuOTktMyAuNS0zLjM5LS45Ny0xMC4xMS40Ni0xMy41LTEtMy4zOSAxLjQ2LTEwLjExLjAzLTEzLjUgMS0xLjM1LjQ5LTIuMzIuNDctMy0uNSAxLjM1LTEuOTQgMy0yIDMtMnoiLz48cGF0aCBkPSJNMTUgMzJjMi41IDIuNSAxMi41IDIuNSAxNSAwIC41LTEuNSAwLTIgMC0yIDAtMi41LTIuNS00LTIuNS00IDUuNS0xLjUgNi0xMS41LTUtMTUuNS0xMSA0LTEwLjUgMTQtNSAxNS41IDAgMC0yLjUgMS41LTIuNSA0IDAgMC0uNS41IDAgMnoiLz48cGF0aCBkPSJNMjUgOGEyLjUgMi41IDAgMSAxLTUgMCAyLjUgMi41IDAgMSAxIDUgMHoiLz48L2c+PHBhdGggc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgZD0iTTE3LjUgMjZoMTBNMTUgMzBoMTVtLTcuNS0xNC41djVNMjAgMThoNSIvPjwvZz48L3N2Zz4=", "wN": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxnIGZpbGw9Im5vbmUiIGZpbGwtcnVsZT0iZXZlbm9kZCIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41Ij48cGF0aCBmaWxsPSIjZmZmIiBkPSJNMjIgMTBjMTAuNSAxIDE2LjUgOCAxNiAyOUgxNWMwLTkgMTAtNi41IDgtMjEiLz48cGF0aCBmaWxsPSIjZmZmIiBkPSJNMjQgMThjLjM4IDIuOTEtNS41NSA3LjM3LTggOS0zIDItMi44MiA0LjM0LTUgNC0xLjA0Mi0uOTQgMS40MS0zLjA0IDAtMy0xIDAgLjE5IDEuMjMtMSAyLTEgMC00LjAwMyAxLTQtNCAwLTIgNi0xMiA2LTEyczEuODktMS45IDItMy41Yy0uNzMtLjk5NC0uNS0yLS41LTMgMS0xIDMgMi41IDMgMi41aDJzLjc4LTEuOTkyIDIuNS0zYzEgMCAxIDMgMSAzIi8+PHBhdGggZmlsbD0iIzAwMCIgZD0iTTkuNSAyNS41YS41LjUgMCAxIDEtMSAwIC41LjUgMCAxIDEgMSAwbTUuNDMzLTkuNzVhLjUgMS41IDMwIDEgMS0uODY2LS41LjUgMS41IDMwIDEgMSAuODY2LjUiLz48L2c+PC9zdmc+", "bK": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgdmlld0JveD0iMCAwIDQ1IDQ1Ij48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2Utd2lkdGg9IjEuNSI+PHBhdGggc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgZD0iTTIyLjUgMTEuNlY2Ii8+PHBhdGggZmlsbD0iIzAwMCIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIGQ9Ik0yMi41IDI1czQuNS03LjUgMy0xMC41YzAgMC0xLTIuNS0zLTIuNXMtMyAyLjUtMyAyLjVjLTEuNSAzIDMgMTAuNSAzIDEwLjUiLz48cGF0aCBmaWxsPSIjMDAwIiBkPSJNMTEuNSAzN2EyMi4zIDIyLjMgMCAwIDAgMjEgMHYtN3M5LTQuNSA2LTEwLjVjLTQtNi41LTEzLjUtMy41LTE2IDRWMjd2LTMuNWMtMy41LTcuNS0xMy0xMC41LTE2LTQtMyA2IDUgMTAgNSAxMHoiLz48cGF0aCBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBkPSJNMjAgOGg1Ii8+PHBhdGggc3Ryb2tlPSIjZWNlY2VjIiBkPSJNMzIgMjkuNXM4LjUtNCA2LTkuN0MzNC4xIDE0IDI1IDE4IDIyLjUgMjQuNnYyLjEtMi4xQzIwIDE4IDkuOSAxNCA3IDE5LjljLTIuNSA1LjYgNC44IDkgNC44IDkiLz48cGF0aCBzdHJva2U9IiNlY2VjZWMiIGQ9Ik0xMS41IDMwYzUuNS0zIDE1LjUtMyAyMSAwbS0yMSAzLjVjNS41LTMgMTUuNS0zIDIxIDBtLTIxIDMuNWM1LjUtMyAxNS41LTMgMjEgMCIvPjwvZz48L3N2Zz4=", "bQ": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxnIGZpbGwtcnVsZT0iZXZlbm9kZCIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41Ij48ZyBzdHJva2U9Im5vbmUiPjxjaXJjbGUgY3g9IjYiIGN5PSIxMiIgcj0iMi43NSIvPjxjaXJjbGUgY3g9IjE0IiBjeT0iOSIgcj0iMi43NSIvPjxjaXJjbGUgY3g9IjIyLjUiIGN5PSI4IiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMzEiIGN5PSI5IiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMzkiIGN5PSIxMiIgcj0iMi43NSIvPjwvZz48cGF0aCBzdHJva2UtbGluZWNhcD0iYnV0dCIgZD0iTTkgMjZjOC41LTEuNSAyMS0xLjUgMjcgMGwyLjUtMTIuNUwzMSAyNWwtLjMtMTQuMS01LjIgMTMuNi0zLTE0LjUtMyAxNC41LTUuMi0xMy42TDE0IDI1IDYuNSAxMy41eiIvPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJidXR0IiBkPSJNOSAyNmMwIDIgMS41IDIgMi41IDQgMSAxLjUgMSAxIC41IDMuNS0xLjUgMS0xLjUgMi41LTEuNSAyLjUtMS41IDEuNS41IDIuNS41IDIuNSA2LjUgMSAxNi41IDEgMjMgMCAwIDAgMS41LTEgMC0yLjUgMCAwIC41LTEuNS0xLTIuNS0uNS0yLjUtLjUtMiAuNS0zLjUgMS0yIDIuNS0yIDIuNS00LTguNS0xLjUtMTguNS0xLjUtMjcgMHoiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgZD0iTTExIDM4LjVhMzUgMzUgMSAwIDAgMjMgMCIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2VjZWNlYyIgZD0iTTExIDI5YTM1IDM1IDEgMCAxIDIzIDBtLTIxLjUgMi41aDIwbS0yMSAzYTM1IDM1IDEgMCAwIDIyIDBtLTIzIDNhMzUgMzUgMSAwIDAgMjQgMCIvPjwvZz48L3N2Zz4=", "bR": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxnIGZpbGwtcnVsZT0iZXZlbm9kZCIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41Ij48cGF0aCBzdHJva2UtbGluZWNhcD0iYnV0dCIgZD0iTTkgMzloMjd2LTNIOXptMy41LTcgMS41LTIuNWgxN2wxLjUgMi41em0tLjUgNHYtNGgyMXY0eiIvPjxwYXRoIHN0cm9rZS1saW5lY2FwPSJidXR0IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIiBkPSJNMTQgMjkuNXYtMTNoMTd2MTN6Ii8+PHBhdGggc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIGQ9Ik0xNCAxNi41IDExIDE0aDIzbC0zIDIuNXpNMTEgMTRWOWg0djJoNVY5aDV2Mmg1VjloNHY1eiIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2VjZWNlYyIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIgc3Ryb2tlLXdpZHRoPSIxIiBkPSJNMTIgMzUuNWgyMW0tMjAtNGgxOW0tMTgtMmgxN20tMTctMTNoMTdNMTEgMTRoMjMiLz48L2c+PC9zdmc+", "bB": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxnIGZpbGw9Im5vbmUiIGZpbGwtcnVsZT0iZXZlbm9kZCIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41Ij48ZyBmaWxsPSIjMDAwIiBzdHJva2UtbGluZWNhcD0iYnV0dCI+PHBhdGggZD0iTTkgMzZjMy40LTEgMTAuMS40IDEzLjUtMiAzLjQgMi40IDEwLjEgMSAxMy41IDIgMCAwIDEuNi41IDMgMi0uNyAxLTEuNiAxLTMgLjUtMy40LTEtMTAuMS41LTEzLjUtMS0zLjQgMS41LTEwLjEgMC0xMy41IDEtMS40LjUtMi4zLjUtMy0uNSAxLjQtMiAzLTIgMy0yeiIvPjxwYXRoIGQ9Ik0xNSAzMmMyLjUgMi41IDEyLjUgMi41IDE1IDAgLjUtMS41IDAtMiAwLTIgMC0yLjUtMi41LTQtMi41LTQgNS41LTEuNSA2LTExLjUtNS0xNS41LTExIDQtMTAuNSAxNC01IDE1LjUgMCAwLTIuNSAxLjUtMi41IDQgMCAwLS41LjUgMCAyeiIvPjxwYXRoIGQ9Ik0yNSA4YTIuNSAyLjUgMCAxIDEtNSAwIDIuNSAyLjUgMCAxIDEgNSAweiIvPjwvZz48cGF0aCBzdHJva2U9IiNlY2VjZWMiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiIGQ9Ik0xNy41IDI2aDEwTTE1IDMwaDE1bS03LjUtMTQuNXY1TTIwIDE4aDUiLz48L2c+PC9zdmc+", "bN": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxnIGZpbGw9Im5vbmUiIGZpbGwtcnVsZT0iZXZlbm9kZCIgc3Ryb2tlPSIjMDAwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMS41Ij48cGF0aCBmaWxsPSIjMDAwIiBkPSJNMjIgMTBjMTAuNSAxIDE2LjUgOCAxNiAyOUgxNWMwLTkgMTAtNi41IDgtMjEiLz48cGF0aCBmaWxsPSIjMDAwIiBkPSJNMjQgMThjLjM4IDIuOTEtNS41NSA3LjM3LTggOS0zIDItMi44MiA0LjM0LTUgNC0xLjA0LS45NCAxLjQxLTMuMDQgMC0zLTEgMCAuMTkgMS4yMy0xIDItMSAwLTQgMS00LTQgMC0yIDYtMTIgNi0xMnMxLjg5LTEuOSAyLTMuNWMtLjczLTEtLjUtMi0uNS0zIDEtMSAzIDIuNSAzIDIuNWgycy43OC0yIDIuNS0zYzEgMCAxIDMgMSAzIi8+PHBhdGggZmlsbD0iI2VjZWNlYyIgc3Ryb2tlPSIjZWNlY2VjIiBkPSJNOS41IDI1LjVhLjUuNSAwIDEgMS0xIDAgLjUuNSAwIDEgMSAxIDBtNS40My05Ljc1YS41IDEuNSAzMCAxIDEtLjg2LS41LjUgMS41IDMwIDEgMSAuODYuNSIvPjxwYXRoIGZpbGw9IiNlY2VjZWMiIHN0cm9rZT0ibm9uZSIgZD0ibTI0LjU1IDEwLjQtLjQ1IDEuNDUuNS4xNWMzLjE1IDEgNS42NSAyLjQ5IDcuOSA2Ljc1UzM1Ljc1IDI5LjA2IDM1LjI1IDM5bC0uMDUuNWgyLjI1bC4wNS0uNWMuNS0xMC4wNi0uODgtMTYuODUtMy4yNS0yMS4zNHMtNS43OS02LjY0LTkuMTktNy4xNnoiLz48L2c+PC9zdmc+", "wP": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxwYXRoIGQ9Im0yMi41IDljLTIuMjEgMC00IDEuNzktNCA0IDAgLjg5LjI5IDEuNzEuNzggMi4zOEMxNy4zMyAxNi41IDE2IDE4LjU5IDE2IDIxYzAgMi4wMy45NCAzLjg0IDIuNDEgNS4wM0MxNS40MSAyNy4wOSAxMSAzMS41OCAxMSAzOS41aDIzYzAtNy45Mi00LjQxLTEyLjQxLTcuNDEtMTMuNDdDMjguMDYgMjQuODQgMjkgMjMuMDMgMjkgMjFjMC0yLjQxLTEuMzMtNC41LTMuMjgtNS42Mi40OS0uNjcuNzgtMS40OS43OC0yLjM4IDAtMi4yMS0xLjc5LTQtNC00eiIgZmlsbD0iI2ZmZiIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+", "bP": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHN0eWxlPSJjb2xvci1zY2hlbWU6bGlnaHQgb25seSIgd2lkdGg9IjQ1IiBoZWlnaHQ9IjQ1IiB2aWV3Qm94PSIwIDAgNDUgNDUiPjxwYXRoIGQ9Im0yMi41IDljLTIuMjEgMC00IDEuNzktNCA0IDAgLjg5LjI5IDEuNzEuNzggMi4zOEMxNy4zMyAxNi41IDE2IDE4LjU5IDE2IDIxYzAgMi4wMy45NCAzLjg0IDIuNDEgNS4wM0MxNS40MSAyNy4wOSAxMSAzMS41OCAxMSAzOS41aDIzYzAtNy45Mi00LjQxLTEyLjQxLTcuNDEtMTMuNDdDMjguMDYgMjQuODQgMjkgMjMuMDMgMjkgMjFjMC0yLjQxLTEuMzMtNC41LTMuMjgtNS42Mi40OS0uNjcuNzgtMS40OS43OC0yLjM4IDAtMi4yMS0xLjc5LTQtNC00eiIgZmlsbD0iIzAwMCIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+"};
+  var NAME = { k: 'King', q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight', p: 'Pawn' };
+  var ROLE = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
+  var PROMO_ROLES = ['queen', 'rook', 'bishop', 'knight'];
+  var SAN_LETTER = { K: 'K', Q: 'Q', R: 'R', B: 'B', N: 'N' };
+  var FILES = 'abcdefgh';
+  var VARIANTS = {
+    chess: { label: 'Classic', tag: '', engine: 'classic',
+      hint: 'Standard chess.' },
+    atomic: { label: 'Atomic', tag: 'Atomic', engine: 'mv',
+      hint: 'Every capture causes an explosion: the capturing piece and all non-pawns on the neighbouring squares disappear. Whoever blows up the enemy king wins. Kings may not capture.' },
+    '3check': { label: 'Three-check', tag: '3+', engine: 'mv',
+      hint: 'Whoever gives check three times wins at once. Checkmate wins too, of course.' }
+  };
+  var VORDER = ['chess', 'atomic', '3check'];
+  var ENGINES = {
+    classic: ['stockfish-19-lite-single.js', 'stockfish-19-asm.js'],
+    mv: ['mv/stockfish.wasm.js', 'mv/stockfish.js']
+  };
+  var Ops = window.Ops;
+
+  function sanDe(san) {
+    if (!san) return '';
+    return san.replace(/^[KQRBN]/, function (c) { return SAN_LETTER[c]; })
+              .replace(/=([QRBN])/, function (_, c) { return '=' + SAN_LETTER[c]; });
+  }
+  function fmt(cp) { return (cp / 100).toFixed(2); }
+  function clampCp(e) {
+    if (e.mate != null) return e.mate > 0 ? 1000 : -1000;
+    return Math.max(-1000, Math.min(1000, e.cp || 0));
+  }
+  function $(id) { return document.getElementById(id); }
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function colorName(c) { return c === 'w' ? 'White' : 'Black'; }
+
+  /* ---------- Regeln (chessops) ---------- */
+  function turnOf(pos) { return pos.turn === 'white' ? 'w' : 'b'; }
+  function pieceAt(pos, name) {
+    var p = pos.board.get(Ops.parseSquare(name));
+    return p ? { type: ROLE[p.role], color: p.color === 'white' ? 'w' : 'b' } : null;
+  }
+  function posKey(pos) { return Ops.makeFen(pos.toSetup()).split(' ').slice(0, -2).join(' '); }
+
+  // Alle legalen Züge mit UCI in Standardschreibweise (Rochade als e1g1)
+  function legalMoves(pos) {
+    var out = [];
+    pos.allDests().forEach(function (set, from) {
+      var pc = pos.board.get(from);
+      if (!pc) return;
+      var fromN = Ops.makeSquare(from);
+      for (var it = set[Symbol.iterator](), r = it.next(); !r.done; r = it.next()) {
+        var to = r.value, toN = Ops.makeSquare(to), target = pos.board.get(to);
+        if (pc.role === 'king' && target && target.color === pc.color && target.role === 'rook') {
+          var disp = (to > from ? 'g' : 'c') + fromN[1];
+          out.push({ from: fromN, to: disp, uci: fromN + disp, type: 'k', castle: true, move: { from: from, to: to } });
+          continue;
+        }
+        var ep = pc.role === 'pawn' && !target && fromN[0] !== toN[0];
+        var base = { from: fromN, to: toN, type: ROLE[pc.role], capture: !!target || ep, ep: ep };
+        if (pc.role === 'pawn' && (toN[1] === '8' || toN[1] === '1')) {
+          PROMO_ROLES.forEach(function (pr) {
+            out.push(Object.assign({}, base, { uci: fromN + toN + ROLE[pr], promotion: ROLE[pr], move: { from: from, to: to, promotion: pr } }));
+          });
+        } else {
+          out.push(Object.assign({}, base, { uci: fromN + toN, move: { from: from, to: to } }));
+        }
+      }
+    });
+    return out;
+  }
+  function checksGiven(pos, c) {
+    if (!pos.remainingChecks) return 0;
+    return 3 - (c === 'w' ? pos.remainingChecks.white : pos.remainingChecks.black);
+  }
+
+  /* ---------- Engine (UCI über Web Worker) ---------- */
+  function Engine(files) {
+    this.files = files; this.worker = null; this.job = null; this.chain = Promise.resolve();
+    this.ready = this.init(); this.ready.catch(function () {});
+  }
+  Engine.prototype.init = async function () {
+    var lastErr = null;
+    for (var i = 0; i < this.files.length; i++) {
+      try { this.worker = await this.boot(this.files[i]); return; } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('Engine could not start.');
+  };
+  Engine.prototype.boot = function (file) {
+    var self = this;
+    return new Promise(function (resolve, reject) {
+      var w, settled = false, timer;
+      function fail(err) {
+        if (settled) return;
+        settled = true; clearTimeout(timer);
+        try { w && w.terminate(); } catch (_) {}
+        reject(err);
+      }
+      try { w = new Worker(new URL(file, document.baseURI).href); } catch (e) { return fail(e); }
+      timer = setTimeout(function () { fail(new Error('Timed out loading ' + file)); }, /wasm/.test(file) || /lite/.test(file) ? 15000 : 40000);
+      w.onerror = function (e) { fail(new Error((e && e.message) || ('Worker error in ' + file))); };
+      w.onmessage = function (ev) {
+        var line = String(ev.data);
+        if (settled) return;
+        if (line.indexOf('uciok') === 0) w.postMessage('isready');
+        else if (line.indexOf('readyok') === 0) {
+          settled = true; clearTimeout(timer);
+          w.onmessage = function (e) { self.onLine(String(e.data)); };
+          w.onerror = function (e) { self.fail(new Error((e && e.message) || 'The engine crashed.')); };
+          resolve(w);
+        }
+      };
+      w.postMessage('uci');
+    });
+  };
+  Engine.prototype.send = function (cmd) { this.worker.postMessage(cmd); };
+  Engine.prototype.enqueue = function (fn) {
+    var self = this;
+    var p = this.chain.then(function () { return self.ready; }).then(fn);
+    this.chain = p.catch(function () {});
+    return p;
+  };
+  Engine.prototype.newGame = function (variant) {
+    var self = this;
+    return this.enqueue(function () {
+      if (variant) self.send('setoption name UCI_Variant value ' + variant);
+      self.send('ucinewgame');
+    });
+  };
+  Engine.prototype.search = function (moves, opts) {
+    var self = this;
+    return this.enqueue(function () {
+      return new Promise(function (resolve, reject) {
+        self.job = { resolve: resolve, reject: reject, cp: null, mate: null, depth: 0 };
+        // Wachhund: antwortet die Engine nicht, erst 'stop' senden, dann aufgeben statt ewig zu warten.
+        self.job.t1 = setTimeout(function () { try { self.send('stop'); } catch (_) {} }, opts.movetime + 8000);
+        self.job.t2 = setTimeout(function () { self.fail(new Error('Stockfish stopped responding.')); }, opts.movetime + 20000);
+        self.send('position startpos' + (moves.length ? ' moves ' + moves.join(' ') : ''));
+        self.send('go movetime ' + opts.movetime);
+      });
+    });
+  };
+  Engine.prototype.onLine = function (line) {
+    var job = this.job;
+    if (!job) return;
+    if (line.indexOf('info') === 0 && line.indexOf(' score ') > -1 && !/lowerbound|upperbound/.test(line)) {
+      var m = line.match(/score (cp|mate) (-?\d+)/);
+      if (m) { if (m[1] === 'cp') { job.cp = +m[2]; job.mate = null; } else { job.mate = +m[2]; job.cp = null; } }
+      var d = line.match(/ depth (\d+)/);
+      if (d) job.depth = +d[1];
+    } else if (line.indexOf('bestmove') === 0) {
+      clearTimeout(job.t1); clearTimeout(job.t2);
+      this.job = null;
+      job.resolve({ best: line.split(/\s+/)[1], cp: job.cp, mate: job.mate, depth: job.depth });
+    }
+  };
+
+  // Laufende Suche abbrechen (z. B. bei Zurücknehmen); Stockfish liefert dann sofort 'bestmove'.
+  Engine.prototype.stop = function () { if (this.job && this.worker) this.send('stop'); };
+  Engine.prototype.fail = function (err) {
+    var job = this.job;
+    this.job = null;
+    if (job) { clearTimeout(job.t1); clearTimeout(job.t2); job.reject(err); }
+    else console.error(err);
+  };
+
+  var engines = {};
+  function stopAll() { Object.keys(engines).forEach(function (k) { engines[k].stop(); }); }
+  function engineFor(v) {
+    var kind = VARIANTS[v].engine;
+    if (!engines[kind]) engines[kind] = new Engine(ENGINES[kind]);
+    return engines[kind];
+  }
+
+  /* ---------- Zustand ---------- */
+  var cfg = { time: 800, eval: false, variant: 'chess' };
+  var S = {
+    gen: 0, variant: 'chess', pos: null, keys: [], entries: [], brain: null, legal: [], phase: 'loading', error: '',
+    entry: null, stamp: false, last: null, sheet: null, flipBoard: false, confirmNew: false, confirmVar: null,
+    eval: null
+  };
+
+  function uciHistory() { return S.entries.map(function (e) { return e.uci; }); }
+
+  function rebuild() {
+    S.pos = Ops.defaultPosition(S.variant);
+    S.keys = [posKey(S.pos)];
+    S.last = null;
+    S.entries.forEach(function (e) {
+      var m = legalMoves(S.pos).filter(function (x) { return x.uci === e.uci; })[0];
+      if (!m) throw new Error('Invalid move in history: ' + e.uci);
+      S.pos.play(m.move);
+      S.keys.push(posKey(S.pos));
+      S.last = [m.from, m.to];
+    });
+  }
+
+  /* ---------- Spielablauf ---------- */
+  function newGame() {
+    S.gen++;
+    stopAll();
+    S.variant = cfg.variant;
+    S.entries = []; rebuild();
+    S.brain = null; S.legal = []; S.entry = null; S.error = ''; S.sheet = null;
+    S.confirmNew = false; S.confirmVar = null; S.eval = null;
+    var v = S.variant;
+    engineFor(v).newGame(VARIANTS[v].engine === 'mv' ? v : null);
+    beginTurn();
+  }
+
+  function repetitions() {
+    var k = S.keys[S.keys.length - 1], n = 0;
+    S.keys.forEach(function (x) { if (x === k) n++; });
+    return n;
+  }
+  function isOver() { return S.pos.isEnd() || repetitions() >= 3 || S.pos.halfmoves >= 100; }
+
+  function gameOverInfo() {
+    var pos = S.pos, w = null, title, sub;
+    if (pos.isVariantEnd()) {
+      var vo = pos.variantOutcome();
+      w = vo && vo.winner ? (vo.winner === 'white' ? 'w' : 'b') : null;
+      title = S.variant === 'atomic' ? 'King exploded' : S.variant === '3check' ? 'Third check' : 'Game over';
+    } else if (pos.isCheckmate()) {
+      w = turnOf(pos) === 'w' ? 'b' : 'w'; title = 'Checkmate';
+    } else if (pos.isStalemate()) { title = 'Stalemate'; sub = 'Draw'; }
+    else if (pos.isInsufficientMaterial()) { title = 'Draw'; sub = 'Insufficient material'; }
+    else if (repetitions() >= 3) { title = 'Draw'; sub = 'Threefold repetition'; }
+    else if (pos.halfmoves >= 100) { title = 'Draw'; sub = '50-move rule'; }
+    else { title = 'Draw'; sub = 'Draw'; }
+    if (w) sub = colorName(w) + ' wins';
+    return { title: title, sub: sub, winner: w, score: w ? (w === 'w' ? '1–0' : '0–1') : '½–½' };
+  }
+
+  async function beginTurn() {
+    var gen = S.gen, pos = S.pos;
+    if (isOver()) {
+      var info = gameOverInfo();
+      var last0 = S.entries[S.entries.length - 1];
+      if (last0 && last0.loss == null) {
+        var ev = info.winner && last0.color === info.winner ? 1000 : 0;
+        last0.loss = Math.max(0, clampCp({ cp: last0.bestScoreCp, mate: last0.bestScoreMate }) - ev);
+      }
+      S.eval = { over: info.score, frac: info.winner ? (info.winner === 'w' ? 1 : 0) : .5 };
+      S.phase = 'over'; S.brain = null; S.entry = null; render();
+      return;
+    }
+    S.phase = 'thinking'; S.entry = null; render();
+    var res;
+    try { res = await engineFor(S.variant).search(uciHistory(), { movetime: cfg.time }); }
+    catch (err) { if (gen === S.gen) fatal(err); return; }
+    if (gen !== S.gen) return;
+
+    var last = S.entries[S.entries.length - 1];
+    if (last && last.loss == null) {
+      last.loss = Math.max(0, clampCp({ cp: last.bestScoreCp, mate: last.bestScoreMate }) - (-clampCp(res)));
+    }
+    var sgn = turnOf(pos) === 'w' ? 1 : -1;
+    S.eval = { cp: res.cp != null ? sgn * res.cp : null, mate: res.mate != null ? sgn * res.mate : null };
+    var legalAll = legalMoves(pos);
+    var bm = legalAll.filter(function (m) { return m.uci === res.best; })[0] || legalAll[0];
+    S.brain = { type: bm.type, best: bm.uci, bestSan: Ops.makeSan(pos, bm.move), cp: res.cp, mate: res.mate };
+    S.legal = legalAll.filter(function (m) { return m.type === S.brain.type; });
+    S.entry = null; S.stamp = true; S.phase = 'hand';
+    try { if (navigator.vibrate) navigator.vibrate(40); } catch (_) {}
+    render();
+  }
+
+  function commitMove(m) {
+    var color = turnOf(S.pos);
+    var san = Ops.makeSan(S.pos, m.move);
+    S.pos.play(m.move);
+    S.keys.push(posKey(S.pos));
+    var hit = m.uci === S.brain.best;
+    S.entries.push({
+      color: color, san: san, uci: m.uci, bestUci: S.brain.best, bestSan: S.brain.bestSan,
+      bestScoreCp: S.brain.cp, bestScoreMate: S.brain.mate, hit: hit, loss: hit ? 0 : null
+    });
+    S.last = [m.from, m.to];
+    S.brain = null; S.legal = []; S.entry = null;
+    beginTurn();
+  }
+
+  function undo() {
+    if (!S.entries.length) return;
+    S.gen++;
+    stopAll();
+    S.entries.pop();
+    rebuild();
+    S.brain = null; S.legal = []; S.entry = null; S.sheet = null;
+    beginTurn();
+  }
+
+  function fatal(err) {
+    S.phase = 'error';
+    S.error = (err && err.message) ? err.message : String(err);
+    render();
+  }
+
+  /* ---------- Bewertung (aus Sicht von Weiß) ---------- */
+  function evalFrac() {
+    var e = S.eval;
+    if (!e) return .5;
+    if (e.over != null) return e.frac;
+    if (e.mate != null) return e.mate > 0 ? 1 : 0;
+    if (e.cp == null) return .5;
+    var f = 1 / (1 + Math.exp(-0.00368208 * e.cp));
+    return Math.max(.04, Math.min(.96, f));
+  }
+  function evalText() {
+    var e = S.eval;
+    if (!e) return '–';
+    if (e.over != null) return e.over;
+    if (e.mate != null) return (e.mate > 0 ? '+' : '−') + 'M' + Math.abs(e.mate);
+    if (e.cp == null) return '–';
+    return (e.cp > 0 ? '+' : e.cp < 0 ? '−' : '') + fmt(Math.abs(e.cp));
+  }
+
+  /* ---------- Darstellung ---------- */
+  function pieceImg(c, type, cls) {
+    return '<img class="' + cls + '" src="' + IMG[c + type.toUpperCase()] + '" alt="' + NAME[type] + '" draggable="false">';
+  }
+  function sqSort(a, b) { return a[0] === b[0] ? (a[1] < b[1] ? -1 : 1) : (a[0] < b[0] ? -1 : 1); }
+  function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }); }
+  var BACK = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+  var DOTS = '<div class="center" aria-label="Stockfish is thinking"><div class="dots"><b></b><b></b><b></b></div></div>';
+
+  function entryHtml(c) {
+    var en = S.entry;
+    var h = '<div class="entry"><div class="ehead"><button class="icon" type="button" data-act="back" aria-label="Back">' + BACK + '</button>' +
+      pieceImg(c, S.brain.type, 'small') + (en.from ? '<span class="from">' + en.from + ' →</span>' : '') + '</div><div class="chips">';
+    if (en.promo) {
+      en.promo.forEach(function (m) {
+        h += '<button class="chip" type="button" data-act="promo" data-p="' + m.promotion + '" aria-label="' + NAME[m.promotion] + '">' + pieceImg(c, m.promotion, '') + '</button>';
+      });
+    } else if (!en.from) {
+      uniq(S.legal.map(function (m) { return m.from; })).sort(sqSort).forEach(function (sq) {
+        h += '<button class="chip" type="button" data-act="from" data-sq="' + sq + '">' + sq + '</button>';
+      });
+    } else {
+      var seen = {};
+      S.legal.filter(function (m) { return m.from === en.from; }).filter(function (m) {
+        if (seen[m.to]) return false; seen[m.to] = 1; return true;
+      }).sort(function (a, b) { return sqSort(a.to, b.to); }).forEach(function (m) {
+        var extra = m.castle ? '<small>O-O</small>' : m.ep ? '<small>e.p.</small>' : (m.capture ? '<small>×</small>' : '');
+        h += '<button class="chip" type="button" data-act="to" data-sq="' + m.to + '">' + m.to + extra + '</button>';
+      });
+    }
+    return h + '</div></div>';
+  }
+
+  function pipsHtml(c) {
+    if (S.variant !== '3check') return '';
+    var n = checksGiven(S.pos, c), h = '<span class="pips" title="Checks: ' + n + ' of 3">';
+    for (var i = 0; i < 3; i++) h += '<i class="' + (i < n ? 'on' : '') + '"></i>';
+    return h + '</span>';
+  }
+
+  // Aktive Seite: nur die angesagte Figur. Inaktive Seite: leer.
+  function halfHtml(c) {
+    var active = turnOf(S.pos) === c, pips = pipsHtml(c);
+    if (S.phase === 'error') {
+      return pips + '<div class="center"><p class="msg">Stockfish unavailable</p><p class="sub">' + esc(S.error || 'The engine could not be loaded.') + '</p>' +
+        '<button class="pill" type="button" data-act="reload">Reload</button></div>';
+    }
+    if (S.phase === 'over') {
+      var info = gameOverInfo();
+      return pips + '<div class="center"><div class="res">' + info.score + '</div><p class="sub">' + info.title + (info.sub ? ' · ' + info.sub : '') + '</p>' +
+        '<button class="pill" type="button" data-act="new">New game</button></div>';
+    }
+    if (S.phase === 'loading') return pips + (c === 'w' ? DOTS : '');
+    if (!active) return pips;
+    if (S.phase === 'thinking' || !S.brain) return pips + DOTS;
+    if (S.entry) return pips + entryHtml(c);
+    return pips + '<button class="stage" type="button" data-act="enter" aria-label="' + NAME[S.brain.type] + ': enter move">' +
+      pieceImg(c, S.brain.type, 'big' + (S.stamp ? ' stamp' : '')) + '</button>';
+  }
+
+  function boardHtml(flipped) {
+    var h = '', r, c, sq;
+    function name(c, r) { return flipped ? FILES[7 - c] + (r + 1) : FILES[c] + (8 - r); }
+    for (r = 0; r < 8; r++) for (c = 0; c < 8; c++) {
+      sq = name(c, r);
+      h += '<rect x="' + c + '" y="' + r + '" width="1" height="1" class="' + (((c + r) % 2 === 0) ? 'l' : 'd') + '"/>';
+      if (S.last && (S.last[0] === sq || S.last[1] === sq)) h += '<rect x="' + c + '" y="' + r + '" width="1" height="1" class="last"/>';
+    }
+    for (r = 0; r < 8; r++) for (c = 0; c < 8; c++) {
+      sq = name(c, r);
+      var onL = ((c + r) % 2 === 0);
+      if (c === 0) h += '<text class="coord ' + (onL ? 'on-l' : 'on-d') + '" x="' + (c + .05) + '" y="' + (r + .22) + '">' + sq[1] + '</text>';
+      if (r === 7) h += '<text class="coord ' + (onL ? 'on-l' : 'on-d') + '" x="' + (c + .95) + '" y="' + (r + .94) + '" text-anchor="end">' + sq[0] + '</text>';
+      var p = pieceAt(S.pos, sq);
+      if (p) h += '<image href="' + IMG[p.color + p.type.toUpperCase()] + '" x="' + (c + .03) + '" y="' + (r + .03) + '" width=".94" height=".94"/>';
+    }
+    return '<div class="bwrap"><svg viewBox="0 0 8 8" role="img" aria-label="Current position">' + h + '</svg></div>';
+  }
+
+  function ledgerHtml() {
+    if (!S.entries.length) return '<p class="none">No moves played yet.</p>';
+    function cell(e) {
+      if (!e) return '<div class="mv"></div>';
+      var tag = e.hit ? '<span class="tag hit">✓ read</span>'
+        : '<span class="tag miss">Brain: ' + sanDe(e.bestSan) + (e.loss != null && e.loss >= 5 ? ' · −' + fmt(e.loss) : '') + '</span>';
+      return '<div class="mv"><span class="san">' + sanDe(e.san) + '</span>' + tag + '</div>';
+    }
+    var h = '';
+    for (var i = 0; i < S.entries.length; i += 2) {
+      h += '<div class="mrow"><span class="no">' + (i / 2 + 1) + '.</span>' + cell(S.entries[i]) + cell(S.entries[i + 1]) + '</div>';
+    }
+    return h;
+  }
+
+  function sheetHtml() {
+    if (S.sheet === 'board') {
+      return '<div class="panel"><header><h2>Position</h2><button class="close" type="button" data-act="menu">Back</button></header>' +
+        (cfg.eval
+          ? '<div class="bflex"><div class="evmini' + (S.flipBoard ? ' flip' : '') + '" aria-hidden="true"><div class="ew" style="height:' + (evalFrac() * 100).toFixed(1) + '%"></div></div>' + boardHtml(S.flipBoard) + '</div>' +
+            '<p class="evcap">Evaluation: ' + evalText() + ' (from White’s view)</p>'
+          : boardHtml(S.flipBoard)) +
+        '<div class="pbtns" style="margin-top:12px"><button class="pbtn" type="button" data-act="flip">Flip board</button></div>' + '</div>';
+    }
+    var tm = [[400, 'Short'], [800, 'Normal'], [2000, 'Long']].map(function (t) {
+      return '<button type="button" data-act="time" data-v="' + t[0] + '" aria-pressed="' + (cfg.time === t[0]) + '">' + t[1] + '</button>';
+    }).join('');
+    var vs = VORDER.map(function (v) {
+      var label = S.confirmVar === v ? 'Restart?' : VARIANTS[v].label;
+      return '<button type="button" data-act="variant" data-v="' + v + '" aria-pressed="' + (S.variant === v) + '"' + (S.confirmVar === v ? ' class="warn"' : '') + '>' + label + '</button>';
+    }).join('');
+    var running = S.entries.length && S.phase !== 'over';
+    return '<div class="panel"><header><h2>Menu</h2><button class="close" type="button" data-act="close">Close</button></header>' +
+      '<h3 style="margin-top:0">Variant</h3><div class="seg">' + vs + '</div>' +
+      '<div class="pbtns" style="margin-top:16px">' +
+      '<button class="pbtn" type="button" data-act="undo"' + (S.entries.length ? '' : ' disabled') + '>Take back last move</button>' +
+      '<button class="pbtn" type="button" data-act="board">Check position</button>' +
+      '<button class="pbtn danger" type="button" data-act="new">' + (S.confirmNew ? 'Really restart?' : 'New game') + '</button></div>' +
+      '<h3>Brain thinking time</h3><div class="seg">' + tm + '</div>' +
+      '<h3>Evaluation bar</h3><div class="seg">' +
+      '<button type="button" data-act="eval" data-v="0" aria-pressed="' + !cfg.eval + '">Off</button>' +
+      '<button type="button" data-act="eval" data-v="1" aria-pressed="' + !!cfg.eval + '">On</button></div>' +
+      '<h3>Move log</h3>' + ledgerHtml() +
+      '<p class="credit">Brain: <a href="https://stockfishchess.org" target="_blank" rel="noopener">Stockfish 19</a> (GPLv3) as WebAssembly via ' +
+      '<a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noopener">stockfish.js</a>. Atomic and three-check: multi-variant Stockfish by Daniel Dugovic, compiled by ' +
+      '<a href="https://github.com/niklasf/stockfish.js" target="_blank" rel="noopener">Niklas Fiekas</a> (GPLv3). Pieces: cburnett (Lichess). Rules: chessops. Everything runs in your browser.</p></div>';
+  }
+
+  function render() {
+    if (!S.pos) return;
+    $('hw').innerHTML = halfHtml('w');
+    $('hb').innerHTML = halfHtml('b');
+    $('btnMenu').setAttribute('aria-label', 'Menu · ' + VARIANTS[S.variant].label + ' · Move ' + (Math.floor(S.entries.length / 2) + 1));
+    S.stamp = false;
+    var sh = $('sheet');
+    if (S.sheet) { sh.innerHTML = sheetHtml(); sh.hidden = false; } else { sh.hidden = true; sh.innerHTML = ''; }
+    var eb = $('evalbar');
+    eb.hidden = !cfg.eval;
+    eb.classList.toggle('stale', S.phase === 'thinking');
+    $('app').classList.toggle('with-eval', !!cfg.eval);
+    $('evalW').style.height = (evalFrac() * 100).toFixed(1) + '%';
+    eb.setAttribute('aria-label', 'Evaluation ' + evalText() + ' from White’s view');
+  }
+
+  /* ---------- Eingaben ---------- */
+  var wake = null;
+  function keepAwake() {
+    try {
+      if (navigator.wakeLock && !wake) {
+        navigator.wakeLock.request('screen').then(function (l) { wake = l; l.addEventListener('release', function () { wake = null; }); }).catch(function () {});
+      }
+    } catch (_) {}
+  }
+
+  var confirmTimer = null;
+  function armConfirm(fn) {
+    fn(); clearTimeout(confirmTimer);
+    confirmTimer = setTimeout(function () { S.confirmNew = false; S.confirmVar = null; if (S.sheet === 'menu') render(); }, 3500);
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]');
+    if (e.target === $('sheet')) { S.sheet = null; render(); return; }
+    if (!b) return;
+    keepAwake();
+    var act = b.getAttribute('data-act');
+    var sq = b.getAttribute('data-sq');
+    switch (act) {
+      case 'enter': S.entry = { from: null }; break;
+      case 'back':
+        if (S.entry && S.entry.promo) S.entry = { from: S.entry.from };
+        else if (S.entry && S.entry.from) S.entry = { from: null };
+        else S.entry = null;
+        break;
+      case 'from': S.entry = { from: sq }; break;
+      case 'to': {
+        var cands = S.legal.filter(function (m) { return m.from === S.entry.from && m.to === sq; });
+        if (cands.length > 1) { S.entry = { from: S.entry.from, to: sq, promo: cands }; break; }
+        if (cands[0]) { commitMove(cands[0]); return; }
+        break;
+      }
+      case 'promo': {
+        var pick = S.entry.promo.filter(function (m) { return m.promotion === b.getAttribute('data-p'); })[0];
+        if (pick) { commitMove(pick); return; }
+        break;
+      }
+      case 'menu': S.sheet = 'menu'; break;
+      case 'close': S.sheet = null; break;
+      case 'board': S.sheet = 'board'; break;
+      case 'flip': S.flipBoard = !S.flipBoard; break;
+      case 'undo': undo(); return;
+      case 'reload': location.reload(); return;
+      case 'time': cfg.time = +b.getAttribute('data-v'); break;
+      case 'eval': cfg.eval = b.getAttribute('data-v') === '1'; break;
+      case 'variant': {
+        var v = b.getAttribute('data-v');
+        if (v === S.variant) break;
+        if (S.phase === 'over' || !S.entries.length || S.confirmVar === v) { cfg.variant = v; newGame(); S.sheet = 'menu'; render(); return; }
+        armConfirm(function () { S.confirmVar = v; S.confirmNew = false; });
+        break;
+      }
+      case 'new':
+        if (S.phase === 'over' || !S.entries.length || S.confirmNew) { cfg.variant = S.variant; newGame(); return; }
+        armConfirm(function () { S.confirmNew = true; S.confirmVar = null; });
+        break;
+    }
+    render();
+  });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') keepAwake(); });
+
+  function snapshot() {
+    return {
+      cfg: cfg, variant: S.variant,
+      entries: S.entries.map(function (e) { return { u: e.uci, bu: e.bestUci, bs: e.bestSan, sc: e.bestScoreCp, sm: e.bestScoreMate, h: e.hit, l: e.loss }; })
+    };
+  }
+
+  function start(data) {
+    data = data || {};
+    if (data.cfg) cfg = Object.assign(cfg, data.cfg);
+    if (!VARIANTS[cfg.variant]) cfg.variant = 'chess';
+    var restored = false;
+    if (data.entries && data.entries.length) {
+      try {
+        S.variant = VARIANTS[data.variant] ? data.variant : 'chess';
+        S.entries = [];
+        var pos = Ops.defaultPosition(S.variant);
+        data.entries.forEach(function (e) {
+          var m = legalMoves(pos).filter(function (x) { return x.uci === e.u; })[0];
+          if (!m) throw new Error('bad');
+          var san = Ops.makeSan(pos, m.move);
+          S.entries.push({ color: turnOf(pos), san: san, uci: e.u, bestUci: e.bu, bestSan: e.bs, bestScoreCp: e.sc, bestScoreMate: e.sm, hit: e.h, loss: e.l });
+          pos.play(m.move);
+        });
+        rebuild();
+        var v = S.variant;
+        engineFor(v).newGame(VARIANTS[v].engine === 'mv' ? v : null);
+        restored = true;
+        beginTurn();
+      } catch (_) { S.entries = []; }
+    }
+    if (!restored) newGame();
+    var hot = window.claude && window.claude.hot;
+    if (hot && hot.snapshot) hot.snapshot(snapshot);
+  }
+
+  var hot = window.claude && window.claude.hot;
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data ? hot.data : {});
+})();
+</script>
+</body>
+</html>
+
+</body></html>

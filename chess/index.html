@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chess</title>
+<link rel="artifact-thumbnail" href="thumb.png">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<style>
+/* VOICE: quiet, like the bridge start: one ground, one ink, one wine-red round button
+   IDEA: the board side of the table; the start is three tools laid on it
+   PICTURE: three app tiles in the house ray style, nothing else
+   COLOUR and TYPE: sand ground, dark brown ink, wine red for the main action; system-ui
+   LAYOUT: one centred phone column; each tool has a back arrow to return here */
+:root{color-scheme:light;--bg:#cdbfa8;--panel:#efe7da;--line:#b1a28a;--ink:#2a211a;--soft:#6b5d4c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+#vHome{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 18px}
+.menu{width:100%;max-width:400px;display:grid;gap:14px}
+.tile{display:flex;align-items:center;gap:18px;padding:14px 22px 14px 14px;border-radius:24px;background:var(--panel);color:var(--ink);text-decoration:none;transition:transform .15s}
+.tile:hover{transform:translateY(-2px)}
+.tile:active{transform:none}
+.tile:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.tile img{width:84px;height:84px;flex:none}
+.tile b{display:block;font-size:24px;font-weight:700;letter-spacing:-.03em;line-height:1.1}
+.tile small{display:block;margin-top:3px;font-size:14px;color:var(--soft)}
+@media(prefers-reduced-motion:reduce){.tile{transition:none}}
+</style>
+</head>
+<body>
+<section id="vHome"><nav class="menu" aria-label="Chess tools">
+  <a class="tile" href="clock/index.html"><img src="clock/icon.svg" alt=""><span><b>Clock</b></span></a>
+  <a class="tile" href="fischer960/index.html"><img src="fischer960/icon.svg" alt=""><span><b>Fischerrandom</b></span></a>
+  <a class="tile" href="hand-and-brain/index.html"><img src="hand-and-brain/icon.svg" alt=""><span><b>Hand and Brain</b></span></a>
+</nav></section>
+<script>{
+const R={clock:'clock/index.html',fischer960:'fischer960/index.html','hand-and-brain':'hand-and-brain/index.html'};
+const go=()=>{const t=R[location.hash.slice(1)];if(t)location.replace(t)};
+go();addEventListener('hashchange',go);
+}</script>
+</body>
+</html>

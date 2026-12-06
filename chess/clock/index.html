@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chess Clock</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<style>
+/* Wie die anderen beiden: ein Grund, eine Tinte, ein weinroter runder Knopf.
+   Das Handy liegt neben dem Brett, die obere Hälfte ist für den Gegner gedreht.
+   Wer am Zug ist, dessen Hälfte wird dunkel. Eigene Hälfte antippen = Zug fertig. */
+:root{
+  --bg:#cdbfa8;--ink:#2a211a;--soft:#6b5d4c;--line:#b1a28a;--panel:#efe7da;
+  --wine:#8c1d32;--wine-h:#a8283f;color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;overflow:hidden;
+  -webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+
+.app{position:relative;height:100%;display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+.app::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line);pointer-events:none}
+.half{position:relative;display:grid;place-items:center;width:100%;height:100%;padding:0;border:0;
+  background:var(--bg);color:var(--ink);touch-action:manipulation;transition:background .18s,color .18s}
+.half.top{transform:rotate(180deg)}
+.half.on{background:var(--ink);color:var(--panel)}
+.half.flag{background:var(--wine);color:#fff}
+.half.wait{color:var(--soft)}
+.half:focus-visible{outline-offset:-6px}
+.t{font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.03em;line-height:1;
+  font-size:min(27vw,21vh)}
+.t.long{font-size:min(19vw,16vh)}
+.half.low:not(.flag) .t{color:#e0707f}
+.half:not(.on).low:not(.flag) .t{color:var(--wine)}
+
+.mid{position:absolute;left:50%;top:50%;z-index:4;transform:translate(-50%,-50%);
+  width:64px;height:64px;padding:0;border:0;border-radius:50%;display:grid;place-items:center;
+  background:var(--wine);color:#fff;box-shadow:0 0 0 6px var(--bg);transition:background .15s}
+.mid:hover{background:var(--wine-h)}
+.mid:active{transform:translate(-50%,-50%) scale(.96)}
+.mid svg{display:block}
+
+/* Einstellungen */
+.sheet{position:fixed;inset:0;background:rgba(8,14,20,.6);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+.sheet[hidden]{display:none}
+.panel{width:100%;max-width:560px;max-height:92%;overflow-y:auto;background:var(--panel);color:var(--ink);
+  border-radius:18px 18px 0 0;padding:20px 18px calc(24px + env(safe-area-inset-bottom))}
+.pre{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.pre button{min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:transparent;
+  font-weight:600;font-size:17px;font-variant-numeric:tabular-nums}
+.pre button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.rows{margin-top:16px;display:grid;gap:8px}
+.step{display:grid;grid-template-columns:1fr 52px 88px 52px;align-items:center;gap:8px}
+.step .lab{color:var(--soft);font-size:14px;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+.step .v{text-align:center;font-weight:700;font-size:24px;font-variant-numeric:tabular-nums}
+.step .v small{font-size:14px;font-weight:600;color:var(--soft);margin-left:3px}
+.rb{width:52px;height:52px;padding:0;border-radius:50%;border:1.5px solid var(--line);background:transparent;display:grid;place-items:center;touch-action:manipulation}
+.rb:active{background:var(--ink);color:var(--panel)}
+.go{display:grid;place-items:center;margin:22px auto 0;width:64px;height:64px;padding:0;border:0;border-radius:50%;background:var(--wine);color:#fff}
+.go:hover{background:var(--wine-h)}
+@media (prefers-reduced-motion:reduce){.half{transition:none}}
+.home{width:40px;height:40px;flex:none;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;color:var(--ink);text-decoration:none}.home:hover{border-color:var(--ink)}.home svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.panel .top{display:flex;align-items:center;gap:12px;margin:0 0 14px}.panel .top b{font-size:18px;letter-spacing:-.02em}
+.home.back{position:fixed;z-index:20;background:var(--bg)}.home.back{left:max(14px,env(safe-area-inset-left));top:50%;transform:translateY(-50%)}
+body:has(.sheet:not([hidden])) .home.back{display:none}
+</style>
+</head>
+<body>
+<a class="home back" href="../index.html" aria-label="Back to menu" title="Back to menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+<main class="app">
+  <button class="half top" id="h1" type="button" aria-label="Top clock"><span class="t" id="t1"></span></button>
+  <button class="half" id="h0" type="button" aria-label="Bottom clock"><span class="t" id="t0"></span></button>
+  <button class="mid" id="mid" type="button" aria-label="Settings" title="Settings"></button>
+</main>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="panel" role="dialog" aria-label="Settings">
+    <div class="pre" id="pre"></div>
+    <div class="rows">
+      <div class="step"><span class="lab">Time</span>
+        <button class="rb" type="button" data-k="min" data-d="-1" aria-label="Fewer minutes"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+        <span class="v" id="vMin"></span>
+        <button class="rb" type="button" data-k="min" data-d="1" aria-label="More minutes"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
+      </div>
+      <div class="step"><span class="lab">Increment</span>
+        <button class="rb" type="button" data-k="inc" data-d="-1" aria-label="Less increment"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+        <span class="v" id="vInc"></span>
+        <button class="rb" type="button" data-k="inc" data-d="1" aria-label="More increment"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
+      </div>
+    </div>
+    <button class="go" id="go" type="button" aria-label="Restart" title="Restart"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/></svg></button>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var ICON={
+  set:'<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>',
+  pause:'<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><rect x="5.5" y="4.5" width="4.6" height="15" rx="1.4"/><rect x="13.9" y="4.5" width="4.6" height="15" rx="1.4"/></svg>'
+};
+var PRESETS=[[1,0],[2,1],[3,0],[3,2],[5,0],[5,3],[10,0],[10,5],[15,10],[30,0],[30,20],[60,0]];
+var MINS=[1,2,3,4,5,6,7,8,9,10,12,15,20,25,30,40,45,50,60,75,90,120,150,180];
+var INCS=[0,1,2,3,4,5,6,7,8,9,10,12,15,20,25,30,45,60];
+
+var cfg={min:5,inc:3};
+try{var s=JSON.parse(localStorage.getItem('chessclock')||'null');if(s&&s.min>0&&s.inc>=0)cfg=s}catch(e){}
+var draft={min:cfg.min,inc:cfg.inc};
+
+var $=function(id){return document.getElementById(id)};
+var H=[$('h0'),$('h1')],T=[$('t0'),$('t1')],mid=$('mid'),sheet=$('sheet');
+var left,active,running,flag,started,last,raf,lock=null;
+
+function reset(){
+  left=[cfg.min*60000,cfg.min*60000];active=null;running=false;flag=null;started=false;
+  stopTick();render();
+}
+function fmt(ms){
+  if(ms<=0)return '0:00';
+  if(ms<10000){var d=Math.floor(ms/100);return Math.floor(d/10)+'.'+(d%10)}
+  var s=Math.ceil(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;
+  return (h?h+':'+(m<10?'0':''):'')+m+':'+(ss<10?'0':'')+ss;
+}
+function render(){
+  for(var i=0;i<2;i++){
+    var txt=fmt(left[i]);
+    if(T[i].textContent!==txt)T[i].textContent=txt;
+    T[i].classList.toggle('long',txt.length>5);
+    var h=H[i];
+    h.classList.toggle('on',active===i&&flag===null);
+    h.classList.toggle('flag',flag===i);
+    h.classList.toggle('low',left[i]<10000&&started);
+    h.classList.toggle('wait',started&&!running&&flag===null&&active===i);
+  }
+  var ic=running?'pause':'set';
+  if(mid.dataset.ic!==ic){mid.dataset.ic=ic;mid.innerHTML=ICON[ic];
+    mid.setAttribute('aria-label',running?'Pause':'Settings');mid.title=mid.getAttribute('aria-label')}
+}
+function tick(now){
+  if(!running)return;
+  left[active]-=now-last;last=now;
+  if(left[active]<=0){left[active]=0;flag=active;running=false;release();buzz([80,60,80])}
+  render();
+  if(running)raf=requestAnimationFrame(tick);
+}
+function startTick(){running=true;last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(tick);keepAwake()}
+function stopTick(){running=false;cancelAnimationFrame(raf);release()}
+function buzz(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
+
+// Eigene Hälfte antippen: Zug beendet, Uhr des Gegners läuft.
+function press(i){
+  if(flag!==null||!sheet.hidden)return;
+  if(!started){started=true;active=1-i;startTick();buzz(15);render();return}
+  if(active===i){
+    if(running){left[i]=left[i]-(performance.now()-last)+cfg.inc*1000;}
+    else left[i]+=cfg.inc*1000;
+    active=1-i;buzz(15);startTick();render();
+  }else if(!running){startTick();render()}
+}
+H.forEach(function(h,i){
+  h.addEventListener('pointerdown',function(e){if(e.button>0)return;e.preventDefault();press(i)});
+  h.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();press(i)}});
+});
+document.addEventListener('keydown',function(e){
+  if(e.code==='Space'&&e.target.tagName!=='BUTTON'&&sheet.hidden){e.preventDefault();if(active!==null)press(active)}
+});
+
+mid.addEventListener('click',function(){
+  if(running){stopTick();render();return}
+  openSheet();
+});
+
+/* Wach halten, solange eine Uhr läuft */
+function keepAwake(){
+  if(lock||!('wakeLock' in navigator))return;
+  navigator.wakeLock.request('screen').then(function(l){lock=l;l.addEventListener('release',function(){lock=null})}).catch(function(){});
+}
+function release(){if(lock){lock.release().catch(function(){});lock=null}}
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&running)keepAwake()});
+
+/* Einstellungen */
+var pre=$('pre');
+pre.innerHTML=PRESETS.map(function(p){return '<button type="button" data-m="'+p[0]+'" data-i="'+p[1]+'">'+p[0]+'+'+p[1]+'</button>'}).join('');
+function drawSheet(){
+  $('vMin').innerHTML=draft.min+'<small>min</small>';
+  $('vInc').innerHTML=draft.inc+'<small>s</small>';
+  [].forEach.call(pre.children,function(b){
+    b.setAttribute('aria-pressed',+b.dataset.m===draft.min&&+b.dataset.i===draft.inc);
+  });
+}
+function openSheet(){draft={min:cfg.min,inc:cfg.inc};drawSheet();sheet.hidden=false}
+function closeSheet(){sheet.hidden=true;mid.focus()}
+function apply(){
+  cfg={min:draft.min,inc:draft.inc};
+  try{localStorage.setItem('chessclock',JSON.stringify(cfg))}catch(e){}
+  reset();
+}
+pre.addEventListener('click',function(e){
+  var b=e.target.closest('button');if(!b)return;
+  draft={min:+b.dataset.m,inc:+b.dataset.i};drawSheet();
+  if(!started)apply();
+});
+function stepVal(list,v,d){
+  var i=list.indexOf(v);
+  if(i<0){i=0;while(i<list.length-1&&list[i]<v)i++;if(d<0&&list[i]>v)i--;else if(d>0&&list[i]>v)i--;}
+  return list[Math.max(0,Math.min(list.length-1,i+d))];
+}
+document.querySelectorAll('.rb').forEach(function(b){
+  var timer=null;
+  function once(){
+    var k=b.dataset.k,d=+b.dataset.d;
+    draft[k]=stepVal(k==='min'?MINS:INCS,draft[k],d);drawSheet();
+    if(!started)apply();
+  }
+  function stop(){clearTimeout(timer);timer=null}
+  b.addEventListener('pointerdown',function(e){
+    e.preventDefault();once();
+    timer=setTimeout(function rep(){once();timer=setTimeout(rep,90)},420);
+  });
+  ['pointerup','pointerleave','pointercancel'].forEach(function(ev){b.addEventListener(ev,stop)});
+  b.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();once()}});
+});
+$('go').addEventListener('click',function(){apply();closeSheet()});
+sheet.addEventListener('click',function(e){if(e.target===sheet)closeSheet()});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!sheet.hidden)closeSheet()});
+
+reset();
+})();
+</script>
+</body>
+</html>

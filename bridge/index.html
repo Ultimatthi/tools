@@ -1,0 +1,2069 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bridge</title>
+<link rel="artifact-thumbnail" href="thumb.png">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<style>
+/* VOICE: quiet, like the chess clock: one ground, one ink, one wine-red round button
+   IDEA: the card table seen from above; the start is three tools laid on it
+   PICTURE: three app tiles in the house ray style, nothing else
+   COLOUR and TYPE: sand ground, dark brown ink, wine red for hearts, diamonds and the main action; system-ui
+   LAYOUT: one centred phone column; each tool has a back arrow and its name on top */
+:root{color-scheme:light;--bg:#cdbfa8;--panel:#efe7da;--chip:#ddd1be;--line:#b1a28a;--ink:#2a211a;--soft:#6b5d4c;--mut:#6b5d4c;--wine:#8c1d32;--wine-h:#a8283f}
+.view:not(.on){display:none!important}
+#vHome.on{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px 18px}
+.menu{width:100%;max-width:400px;display:grid;gap:14px}
+.tile{display:flex;align-items:center;gap:18px;padding:14px 22px 14px 14px;border-radius:24px;background:var(--panel);color:var(--ink);text-decoration:none;transition:transform .15s}
+.tile:hover{transform:translateY(-2px)}
+.tile:active{transform:none}
+.tile img{width:84px;height:84px;flex:none}
+.tile b{display:block;font-size:24px;font-weight:700;letter-spacing:-.03em;line-height:1.1}
+.tile small{display:block;margin-top:3px;font-size:14px;color:var(--soft)}
+.bar{display:flex;align-items:center;gap:12px;margin:0 0 16px}
+.bar h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.03em}
+.bar .setinfo{margin-left:auto;font-size:12px;font-weight:600;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%;font-variant-numeric:tabular-nums}
+.home{width:40px;height:40px;flex:none;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;color:var(--ink)}
+.home:hover{border-color:var(--ink)}
+.home svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#vScore .dlg .dia{padding:6px 0;background:transparent}
+#vScore .nInfo{margin:0 0 6px;color:var(--soft)}
+#vScore .hm{margin:0 0 6px}#vScore .hm button{font-size:15px;min-height:40px}#vScore .hm button:disabled{opacity:.4;cursor:default}#vScore .hcap{margin:0;font-size:13px;color:var(--soft);text-align:center}#vScore .hcap b{color:var(--ink)}#vScore .hcap b.pos{color:var(--blue)}#vScore .hcap b.neg{color:var(--red)}#vDeal .note,#vDeal .blk .note{text-align:center}
+/* each card: the arrow and its seat flash again */
+@keyframes arrflash{0%{opacity:.08;scale:.55}100%{opacity:.9;scale:1}}@keyframes seatflash{0%{scale:1.25}100%{scale:1}}
+#vDeal.view .arrow.flash{animation:arrflash .32s ease-out}#vDeal.view .seat.flash{animation:seatflash .32s ease-out}
+@media(prefers-reduced-motion:reduce){@keyframes arrflash{0%{opacity:.08}100%{opacity:.9}}#vDeal.view .seat.flash{animation:none}}
+/* compact: Dealer fits a phone screen */
+#vDeal.view #tools,#vDeal.view #plain{display:none!important}
+.hrow{display:flex;justify-content:center;gap:22px;margin-top:6px}.hrow .hx{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 4px;font-size:14px;font-weight:600;color:var(--soft);text-decoration:underline}
+.hnote{margin:0;text-align:center;font-size:13px;color:var(--soft)}
+#vDeal.view .ghost.wide{width:100%;height:40px;justify-content:center;color:var(--ink);font-size:14px}#vDeal.view #showBlk .stage,#vDeal.view #showBlk .legend,#vDeal.view #showBlk #out{margin-top:10px}
+#vDeal.view .wrap{padding-bottom:12px}#vDeal.view .table{width:min(36vw,132px);margin:0 auto}#vDeal.view .blk h2{margin-bottom:6px}#vDeal.view #deal h2{margin-bottom:0}#vDeal.view .seat{width:36px;height:36px}
+#vDeal.view .seat[data-h=N],#vDeal.view .seat[data-h=S]{margin-left:-18px}#vDeal.view .seat[data-h=W],#vDeal.view .seat[data-h=E]{margin-top:-18px}
+#vDeal.view .dmsg{margin:2px 0 6px}#vDeal.view .dctl2{margin-top:2px}
+#vDeal.view #more{background:none;padding:0;margin:0}#vDeal.view #more h2{display:none}#vDeal.view #more .row{justify-content:center;gap:18px}
+#vDeal.view #more .row .ghost{flex:0 0 auto;height:32px;border:0;background:none;padding:0 4px;font-size:13px;font-weight:600;color:var(--soft);text-decoration:underline}
+#vScore .sblk{background:var(--panel);border-radius:16px;padding:12px 12px 14px;margin:0 0 10px}#vScore .sblk.hb{flex:1;display:flex;flex-direction:column}
+#vScore .sblk h2{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+#vScore .sblk h2 .ic{height:32px;padding:0 14px;font-size:13px;letter-spacing:0;text-transform:none;color:var(--ink)}
+#vScore .sblk .top{border-bottom:0;padding-bottom:0}#vScore .sblk .board{padding:10px 0 4px}#vScore .sblk .hist{padding-bottom:4px;min-height:190px}
+#vScore .sblk .hm{margin:2px auto 0;width:min(100%,220px);border-radius:10px;padding:2px}#vScore .sblk .hm button{min-height:28px;font-size:13px;font-weight:600;border-radius:8px}
+#vScore.view .wrap{padding-bottom:10px}#vScore.view .bar{margin-bottom:10px}#vScore .sblk{padding:10px 12px 10px;margin-bottom:8px}
+#vScore .srow{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;align-items:center;gap:8px}#vScore .srow .round.main{width:56px;height:56px}#vScore .srow .ns{font-size:clamp(48px,15vw,92px)}#vScore .hm{margin:2px 0 8px}
+#vScore .det1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#vScore .ddl{margin:2px 0;text-align:center;font-size:13px;color:var(--soft);min-height:1.3em}#vScore .ddl b.pos{color:var(--blue)}#vScore .ddl b.neg{color:var(--red)}
+@media(prefers-reduced-motion:reduce){.tile{transition:none}}
+
+/* ---- dealer ---- */
+:root{--bg:#cdbfa8;--ink:#2a211a;--soft:#6b5d4c;--line:#b1a28a;--panel:#efe7da;--wine:#8c1d32;--wine-h:#a8283f;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#vDeal .wrap{max-width:560px;margin:0 auto;padding:clamp(10px,3vw,32px) 12px 40px}
+#vDeal header{display:flex;align-items:center;justify-content:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:26px}
+#vDeal h1{margin:0;font-size:clamp(28px,5vw,38px);font-weight:700;letter-spacing:-.03em;line-height:1}
+#vDeal .acts{display:flex;gap:10px;align-items:center}
+#vDeal .round{width:56px;height:56px;border-radius:50%;border:0;padding:0;display:grid;place-items:center;background:var(--wine);color:#fff;transition:background .15s;cursor:pointer}
+#vDeal .round:hover{background:var(--wine-h)}
+#vDeal .round:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+#vDeal .ghost{height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--line);background:transparent;font-weight:600;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+#vDeal .ghost{cursor:pointer;position:relative;white-space:nowrap}
+#vDeal .sm{display:none}
+@media(max-width:440px){#vDeal .acts{gap:6px}
+#vDeal .acts .ghost{padding:0 12px}
+#vDeal .lg{display:none}
+#vDeal .sm{display:inline}
+}
+#vDeal .ghost:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+#vDeal .ghost:hover{border-color:var(--ink)}
+#vDeal input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+#vDeal .stage{position:relative;border-radius:16px;background:var(--panel);overflow:hidden;display:grid;place-items:center;min-height:220px}
+#vDeal .stage canvas{display:block;width:100%;height:auto}
+#vDeal .stage.over{outline:2px dashed var(--ink);outline-offset:-10px}
+#vDeal .empty{color:var(--soft);text-align:center;padding:36px 20px}
+#vDeal .empty svg{display:block;margin:0 auto 10px;opacity:.7}
+#vDeal .empty p{margin:0 0 18px}
+#vDeal .empty small{display:block;margin-top:10px;font-size:13px;opacity:.8}
+#vDeal .pill{text-decoration:none;justify-content:center;display:inline-flex;align-items:center;cursor:pointer;position:relative;height:52px;padding:0 26px;border-radius:26px;border:0;background:var(--wine);color:#fff;font-weight:700;font-size:16px}
+#vDeal .pill:hover{background:var(--wine-h)}
+#vDeal .link{display:block;margin-top:14px;color:var(--ink);text-decoration:underline;cursor:pointer;font-weight:600}
+#vDeal .ext{display:none;margin:14px 0 0;font-size:13px}
+#vDeal .ext a{color:inherit}
+@media (pointer:coarse){#vDeal .ext{display:block}
+}
+#vDeal .cam{position:relative;width:100%;background:#000;overflow:hidden;align-self:stretch}
+#vDeal .cam video{display:block;width:100%;height:auto;transform-origin:50% 50%}
+#vDeal .cam canvas{position:absolute;inset:0;width:100%;height:100%}
+#vDeal .vres{position:absolute;right:10px;top:54px;color:rgba(255,255,255,.7);font-size:11px;z-index:1}
+#vDeal .pastebox{display:block;height:44px;border-radius:22px;border:1.5px dashed var(--line);background:transparent;text-align:center;font:inherit;font-size:16px;color:var(--ink)}
+#vDeal .pastebox::placeholder{color:var(--soft)}
+#vDeal .scanner{background:#111;color:#f1ece4}
+#vDeal .scanner .wrap{max-width:none;padding:0}
+#vDeal .scanner .stage{border-radius:0;background:#000;min-height:100vh;min-height:100dvh}
+#vDeal .scanner .cam{align-self:center}
+#vDeal .done{text-align:center;padding:22vh 24px 0}
+#vDeal .done b{display:block;font-size:34px;letter-spacing:-.02em}
+#vDeal .done p{margin:12px auto 26px;max-width:22em;font-size:17px;opacity:.85}
+#vDeal .done .cbtn{display:block;margin:18px auto 0;background:#2b2a2e}
+#vDeal .plain{margin:16px 0 0;padding-left:2.2em;columns:2 9em;font-size:17px;font-weight:600;line-height:1.7}
+#vDeal .plain li.r{color:var(--wine)}
+#vDeal .plain i{font-weight:400;font-size:13px;color:var(--soft)}
+#vDeal .ver{position:fixed;right:8px;bottom:6px;font-size:11px;color:rgba(255,255,255,.45);z-index:3}
+#vDeal .pasterow{display:flex;gap:10px;margin:0 0 22px}
+#vDeal .pasterow .pastebox{flex:1;margin:0;width:auto}
+#vDeal .pasterow .pill{height:44px;padding:0 20px;font-size:15px;flex:none}
+#vDeal .note{position:relative;z-index:2}
+#vDeal .hint{z-index:1;position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:7px 14px;border-radius:18px;font-size:14px;font-weight:600;white-space:nowrap}
+#vDeal .hint.ok{background:rgba(26,120,60,.85)}
+#vDeal .camctl{position:absolute;left:0;right:0;bottom:12px;display:flex;justify-content:center;align-items:center;gap:10px}
+#vDeal .shoot{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:var(--wine);color:#fff;font-weight:800;font-size:15px}
+#vDeal .shoot:disabled{opacity:.5}
+#vDeal .useany{z-index:1;position:absolute;left:50%;top:56px;transform:translateX(-50%);background:rgba(26,120,60,.9)}
+#vDeal .cbtn{height:44px;min-width:56px;padding:0 16px;border-radius:22px;border:0;background:rgba(0,0,0,.6);color:#fff;font-weight:700;font-size:15px}
+#vDeal .cbtn[aria-pressed=true]{background:#fff;color:#000}
+#vDeal .busy{position:absolute;inset:0;display:grid;place-items:center;background:rgba(239,231,218,.6);font-weight:600}
+#vDeal .status{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin:26px 0 12px}
+#vDeal .status b{font-size:22px;letter-spacing:-.02em}
+#vDeal .status span{color:var(--soft);font-variant-numeric:tabular-nums}
+#vDeal .status .bad{color:var(--wine)}
+#vDeal .deck{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;padding:0;margin:0;list-style:none}
+@media(min-width:640px){#vDeal .deck{grid-template-columns:repeat(13,minmax(0,1fr))}
+}
+#vDeal .deck li{aspect-ratio:5/7;background:var(--panel);border-radius:7px;box-shadow:0 1px 0 var(--line);position:relative;display:grid;place-items:center;
+  font-weight:700;font-size:clamp(13px,2.4vw,17px);line-height:1;letter-spacing:-.02em;text-align:center}
+#vDeal .deck li .s{display:block;font-size:1.15em;margin-top:2px}
+#vDeal .deck li .n{position:absolute;top:4px;left:5px;font-size:9px;font-weight:600;color:var(--soft)}
+#vDeal .deck li.r{color:var(--wine)}
+#vDeal .deck li.miss{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--soft)}
+#vDeal .deck li.fu{box-shadow:inset 0 0 0 2px var(--ink)}
+#vDeal .deck li.j{font-size:clamp(8px,1.5vw,10px);letter-spacing:.03em}
+#vDeal .sub{margin:22px 0 8px;font-size:14px;color:var(--soft);font-weight:600}
+#vDeal .tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+#vDeal .note{color:var(--wine);font-size:14px;margin:-12px 0 14px;text-align:right}
+#vDeal .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:10px}
+#vDeal .legend span::before{content:"";display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
+#vDeal .blk{background:var(--panel);border-radius:16px;padding:10px 12px 12px;margin:0 0 10px}
+#vDeal .blk h2{position:relative;display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+#vDeal .blk .row{display:flex;gap:8px;flex-wrap:wrap}
+#vDeal .blk .row .ghost{flex:1 1 auto;color:var(--ink);justify-content:center;height:40px;padding:0 12px;font-size:14px;text-decoration:none}
+#vDeal .blk .pastebox{width:100%;height:40px;margin:8px 0 0}
+#vDeal .info{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vDeal .blk .note{margin:6px 0 0;text-align:left}
+#vDeal .sum{display:flex;align-items:baseline;gap:10px;font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
+#vDeal .sum .bad{color:var(--wine)}
+#vDeal .linkbtn{border:0;background:none;padding:0 2px;font-size:13px;font-weight:600;text-decoration:underline;color:var(--ink)}
+.hidepeek #vDeal .peek{display:none!important}
+#vDeal .prow{display:grid;grid-template-columns:minmax(0,1fr) 7.5em;gap:8px}
+#vDeal .prow .pastebox{margin:0;height:40px;width:100%}
+#vDeal .prow .ghost{height:40px;justify-content:center;padding:0 10px;font-size:14px;text-decoration:none;color:var(--ink)}
+#vDeal .binfo{display:block;text-align:center;font-size:12px;color:var(--soft);margin-top:-4px}
+#vDeal .cnt{margin:2px 0 0;text-align:center;font-size:13px;font-weight:700;color:var(--soft);font-variant-numeric:tabular-nums;min-height:1.2em}
+#vDeal .dealbar{display:flex;gap:8px;align-items:center}
+#vDeal .bsel{flex:1;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;column-gap:8px;line-height:1.2}
+#vDeal .bsel select{border:0;background:transparent;font:inherit;font-size:19px;font-weight:700;color:var(--ink);text-align:center;text-align-last:center;padding:0 4px;appearance:none;-webkit-appearance:none;cursor:pointer}
+#vDeal .bsel small{font-size:12px;color:var(--soft)}
+#vDeal .ghost.sq{width:40px;height:40px;padding:0;justify-content:center;font-size:22px}
+#vDeal .ghost:disabled,#vDeal .rbtn:disabled,#vDeal .pill:disabled{opacity:.35;cursor:default}
+#vDeal .table{position:relative;width:min(48vw,172px);aspect-ratio:1;margin:6px auto 2px}
+#vDeal .seat{position:absolute;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:16px;border:1.5px solid var(--line);color:var(--soft)}
+#vDeal .seat[data-h=N]{top:0;left:50%;margin-left:-20px}
+#vDeal .seat[data-h=S]{bottom:0;left:50%;margin-left:-20px}
+#vDeal .seat[data-h=W]{left:0;top:50%;margin-top:-20px}
+#vDeal .seat[data-h=E]{right:0;top:50%;margin-top:-20px}
+#vDeal .seat.on{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+#vDeal .mid{position:absolute;inset:24%;display:grid;place-items:center;text-align:center}
+#vDeal .arrow{position:absolute;inset:0;width:100%;height:100%;fill:var(--ink);opacity:.12}
+#vDeal .arrow.on{opacity:.9}
+#vDeal .dmsg{text-align:center;margin:2px 0 8px;color:var(--soft);font-size:13px;min-height:1.3em}
+#vDeal .dmsg.bad{color:var(--wine)}
+#vDeal .dctl{display:grid;grid-template-columns:52px minmax(0,150px) 52px;gap:14px;justify-content:center;align-items:center}
+#vDeal .dctl .pill{height:52px;font-size:16px;padding:0 12px}
+#vDeal .rbtn{width:52px;height:52px;border-radius:50%;border:1.5px solid var(--line);background:transparent;font-size:26px;font-weight:600;display:grid;place-items:center;padding:0 0 3px}
+#vDeal .rbtn:hover{border-color:var(--ink)}
+#vDeal .dctl2{text-align:center;margin-top:4px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:no-preference){#vDeal .deck li{animation:in .35s both}
+@keyframes in{from{opacity:0;transform:translateY(4px)}}
+}
+
+/* ---- scoring ---- */
+:root{color-scheme:light;--bg:#cdbfa8;--panel:#efe7da;--chip:#ddd1be;--line:#b1a28a;
+--ink:#2a211a;--mut:#6b5d4c;--blue:#244a78;--red:#8c1d32;--wine:#8c1d32;--wine-h:#a8283f;--suitred:#8c1d32}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+#vScore{background:var(--bg);color:var(--ink);font:400 16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip;display:flex;justify-content:center;min-height:100dvh;-webkit-font-smoothing:antialiased}
+#vScore .wrap{width:100%;max-width:460px;display:flex;flex-direction:column;padding:18px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#vScore .top{display:flex;align-items:center;gap:18px;padding-bottom:14px;border-bottom:1.5px solid var(--line)}
+#vScore .pill{display:flex;flex-direction:column;font-size:12px;font-weight:600;color:var(--mut);white-space:nowrap}
+#vScore .pill b{font-size:18px;font-weight:700;letter-spacing:-.02em;color:var(--ink);margin-top:2px;font-variant-numeric:tabular-nums}
+#vScore .top .sp{flex:1}
+#vScore .ic{height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--line);font-size:15px;font-weight:600}
+#vScore .ic:hover{border-color:var(--ink)}
+#vScore .board{display:flex;flex-direction:column;align-items:center;text-align:center;padding:22px 0 6px}
+#vScore .hist{flex:1;display:flex;flex-direction:column;gap:8px;min-height:300px;padding-bottom:14px}
+#vScore .lab{font-size:14px;font-weight:600;color:var(--mut)}
+#vScore .ns{font-weight:700;font-size:clamp(88px,28vw,140px);line-height:.9;font-variant-numeric:tabular-nums;letter-spacing:-.05em;margin-top:6px}
+#vScore .ns.pos,#vScore .pos{color:var(--blue)}
+#vScore .ns.neg,#vScore .neg{color:var(--red)}
+#vScore .acts{display:flex;justify-content:center;align-items:center;gap:22px;padding-bottom:10px}
+#vScore .round{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:transparent;border:1.5px solid var(--line);color:var(--ink);transition:background .15s,border-color .15s}
+#vScore .round:hover:not(:disabled){border-color:var(--ink)}
+#vScore .round.main{width:72px;height:72px;background:var(--wine);border:0;color:#fff}
+#vScore .round.main:hover:not(:disabled){background:var(--wine-h)}
+#vScore .round:disabled{opacity:.4;cursor:default}
+#vScore .round svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#vScore .round.main svg{width:28px;height:28px;stroke:#fff;stroke-width:2.2}
+#vScore .r{color:var(--suitred)}
+#vScore .ov{position:fixed;inset:0;background:rgba(42,33,26,.45);display:flex;align-items:flex-end;justify-content:center;padding:12px;z-index:9;opacity:0;pointer-events:none;transition:opacity .18s}
+#vScore .ov.open{opacity:1;pointer-events:auto}
+#vScore .dlg{background:var(--panel);border-radius:16px;padding:16px;width:100%;max-width:436px;display:grid;gap:8px;transform:translateY(24px);transition:transform .22s}
+#vScore .ov.open .dlg{transform:none}
+#vScore .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+#vScore .hd h2{margin:0;font-size:24px;font-weight:700;letter-spacing:-.03em;line-height:1}
+#vScore .x{width:40px;height:40px;border-radius:50%;color:var(--mut);font-size:24px}
+#vScore .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;background:var(--chip);border-radius:12px;padding:3px}
+#vScore .seg button{min-height:44px;border-radius:9px;font-size:18px;font-weight:700;color:var(--ink)}
+#vScore .seg button.on{background:var(--ink);color:var(--panel)}
+#vScore .seg button.on .r{color:#e88a9a}
+#vScore .res{display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:2px;background:var(--chip);border-radius:12px;padding:3px;align-items:center}
+#vScore .res button{min-height:44px;border-radius:9px;font-size:24px;font-weight:500}
+#vScore .res button:active{background:var(--line)}
+#vScore .res output{text-align:center;font-size:17px;font-weight:700}
+#vScore .go{min-height:54px;border-radius:27px;background:var(--wine);color:#fff;font-size:20px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;transition:background .15s}
+#vScore .go:hover{background:var(--wine-h)}
+#vScore .go.plus{background:var(--blue)}
+#vScore .go.plus:hover{background:#2e5c92}
+#vScore .go .pos,#vScore .go .neg{color:#fff}
+#vScore .go small{font-size:14px;font-weight:600;color:rgba(255,255,255,.75)}
+#vScore .fig{position:relative;flex:1;min-height:200px;margin:0 -4px}
+#vScore .fig svg{position:absolute;inset:0;width:100%;height:100%}
+#vScore .fig .hit{cursor:pointer}
+#vScore .det{background:var(--panel);border-radius:12px;padding:12px 14px;min-height:72px}
+#vScore .det.off{visibility:hidden}
+#vScore .det .t{font-size:18px;font-weight:700}
+#vScore .det .s{font-size:13px;color:var(--mut);margin-top:3px}
+#vScore .det .p{float:right;font-size:18px;font-weight:700;white-space:nowrap}
+#vScore .empty{color:var(--mut);text-align:center;margin:auto 0}
+#vScore .link{justify-self:center;color:var(--mut);font-size:13px;padding:8px;border-bottom:1px solid var(--line)}
+@media(prefers-reduced-motion:reduce){#vScore .ov,#vScore .dlg{transition:none}
+}
+@media(prefers-reduced-motion:no-preference){#vScore .ns{transition:transform .2s}
+#vScore .ns.pop{transform:scale(1.03)}
+}
+
+/* ---- generator ---- */
+#vGen .wrap{max-width:460px;margin:0 auto;padding:18px 18px 32px}
+#vGen .gpanel{display:grid;gap:8px}
+#vGen .lab{font-size:14px;font-weight:600;color:var(--soft)}
+#vGen .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;background:var(--chip);border-radius:12px;padding:3px}
+#vGen .seg button{min-height:44px;border:0;background:none;border-radius:9px;font-size:17px;font-weight:700}
+#vGen .seg button.on{background:var(--ink);color:var(--panel)}
+#vGen .grow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px}
+#vGen .step{display:grid;grid-template-columns:48px 56px 48px;background:var(--chip);border-radius:12px;padding:3px;align-items:center}
+#vGen .step button{min-height:40px;border:0;background:none;border-radius:9px;font-size:22px}
+#vGen .step button:active{background:var(--line)}
+#vGen .step output{text-align:center;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+#vGen .go{min-height:54px;border:0;border-radius:27px;background:var(--wine);color:#fff;font-size:18px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;margin-top:8px;transition:background .15s}
+#vGen .go:hover{background:var(--wine-h)}
+#vGen .go svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#vGen .go.ink{background:var(--ink)}#vGen .go.ink:hover{background:#43362b}
+#vGen .out{margin-top:22px;padding-top:18px;border-top:1.5px solid var(--line)}
+#vGen .gnav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center;margin-bottom:10px}
+#vGen .gnav b{display:block;font-size:22px;letter-spacing:-.02em;line-height:1.1}
+#vGen .gnav small{color:var(--soft);font-size:13px}
+#vGen .sq{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--line);background:transparent;font-size:22px;display:grid;place-items:center;padding:0 0 3px}
+#vGen .sq:hover:not(:disabled){border-color:var(--ink)}#vGen .sq:disabled{opacity:.3;cursor:default}
+#vGen .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+#vGen .ghost{height:44px;border-radius:22px;border:1.5px solid var(--line);background:transparent;font-weight:600;font-size:15px}
+#vGen .ghost:hover{border-color:var(--ink)}
+#vGen .gmsg{margin:4px 0 0;text-align:center;font-size:13px;color:var(--soft);min-height:1.3em}
+#vGen .empty{color:var(--soft);text-align:center;padding:40px 10px}
+/* hand diagram (shared with scoring) */
+.dia{display:grid;grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);grid-template-areas:". n ." "w . e" ". s .";gap:12px 8px;align-items:center;background:var(--panel);border-radius:16px;padding:14px 10px;touch-action:pan-y}
+.hand{font-size:15px;line-height:1.35;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.hand .who{font-size:12px;color:var(--soft);font-weight:600;margin-bottom:2px}
+.hand .who i{font-style:normal;color:var(--ink);font-weight:700}
+.hand .su{display:inline-block;width:1.15em;font-weight:400}
+.hand .r{color:var(--wine)}
+.hand .void{color:var(--soft);font-weight:400}
+.hand.n{grid-area:n;justify-self:center}.hand.s{grid-area:s;justify-self:center}.hand.w{grid-area:w}.hand.e{grid-area:e;justify-self:end}
+.ctr{grid-area:c;width:76px;height:76px;position:relative;border-radius:10px;background:var(--bg);display:grid;place-items:center}
+.ctr b{font-size:24px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.ctr span{position:absolute;font-size:11px;font-weight:700;color:var(--soft);display:grid;place-items:center}
+.ctr span.v{color:#fff;background:var(--wine)}
+.ctr span.d::after{content:"";position:absolute;width:5px;height:5px;border-radius:50%;background:currentColor;transform:translate(9px,0)}
+.ctr .N{top:0;left:0;right:0;height:18px;border-radius:10px 10px 0 0}.ctr .S{bottom:0;left:0;right:0;height:18px;border-radius:0 0 10px 10px}
+.ctr .W{left:0;top:18px;bottom:18px;width:18px}.ctr .E{right:0;top:18px;bottom:18px;width:18px}
+#vGen .out .go{width:100%;margin-top:14px}
+#vDeal .bar h1,#vScore .bar h1{font-size:22px;line-height:1.2}
+#vGen .or{display:flex;align-items:center;gap:12px;margin:14px 0 2px;font-size:13px;font-weight:600;color:var(--soft)}
+#vGen .or::before,#vGen .or::after{content:"";flex:1;height:1.5px;background:var(--line)}
+#vGen .prow{display:grid;grid-template-columns:minmax(0,1fr) 8em;gap:8px}
+#vGen .paste{height:44px;border-radius:22px;border:1.5px dashed var(--line);background:transparent;text-align:center;font:inherit;font-size:16px;color:var(--ink);min-width:0}
+#vGen .paste::placeholder{color:var(--soft)}
+#vGen label.ghost{position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer}
+#vGen label.ghost input{position:absolute;width:1px;height:1px;opacity:0}
+#vGen label.ghost:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+#vGen .mini{justify-self:center;font-size:13px;color:var(--soft);padding:4px}
+#vGen .gmsg.bad{color:var(--wine);margin:0;min-height:0}
+#vGen .gmsg.bad:empty{display:none}
+.ddt{margin-top:10px;width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;font-variant-numeric:tabular-nums;text-align:center}
+.ddt caption{text-align:center;font-size:12px;font-weight:600;color:var(--soft);padding-bottom:4px}
+.ddt th{font-weight:600;color:var(--soft);padding:3px 0}.ddt th.r{color:var(--wine)}
+.ddt td{padding:3px 0;font-weight:700;border-top:1px solid var(--chip)}
+.ddt td.mk{color:var(--blue,#244a78)}
+#vGen .blk{background:var(--panel);border-radius:16px;padding:12px 12px 14px;margin:0 0 10px;display:grid;gap:8px}
+#vGen .blk h2{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:0 0 2px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--soft)}
+#vGen .blk .info{font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vGen .blk .go{margin-top:2px}
+#vGen .ghost.wide{width:100%}
+#vGen .ghost:disabled{opacity:.4;cursor:default}
+#vGen .blk .dia{background:var(--bg);margin-top:2px}
+#vGen #gOut:empty{display:none}
+#vGen .gnav{margin:4px 0 8px}
+#vGen .filebtn{position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer}
+#vGen .filebtn input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+#vGen .filebtn:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+#vGen a.ghost{color:var(--ink);text-decoration:none}
+#vGen #gQuick{margin-top:4px;font-size:14px;height:40px;color:var(--soft)}
+
+.ddt tr>:first-child{width:2.6em}
+#vGen .pfig{position:relative;height:200px;margin:4px -4px 0}
+#vGen .pfig svg{position:absolute;inset:0;width:100%;height:100%}
+#vGen .pfig .hit{cursor:pointer}
+#vGen .pcap{margin:4px 0 0;text-align:center;font-size:13px;color:var(--soft)}
+#vGen .pcap b.pos{color:var(--blue,#244a78)}#vGen .pcap b.neg{color:var(--wine)}
+
+</style>
+</head>
+<body>
+<section class="view" id="vHome"><nav class="menu" aria-label="Bridge tools">
+  <a class="tile" href="#generator"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImdzIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNGQ0ODU4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWMxYTIxIi8+PC9saW5lYXJHcmFkaWVudD4KPGxpbmVhckdyYWRpZW50IGlkPSJnbyIgeDE9IjAiIHkxPSIwIiB4Mj0iMSIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmYzk2NCIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2UwOGYxZiIvPjwvbGluZWFyR3JhZGllbnQ+CjxsaW5lYXJHcmFkaWVudCBpZD0iZ2MiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZhZjAiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNlMmQ2YzAiLz48L2xpbmVhckdyYWRpZW50Pgo8bGluZWFyR3JhZGllbnQgaWQ9ImdsIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZjRmYmZkIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjYmNkOWUyIi8+PC9saW5lYXJHcmFkaWVudD48Y2xpcFBhdGggaWQ9ImMiPjxyZWN0IHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiByeD0iMTEyIi8+PC9jbGlwUGF0aD48ZmlsdGVyIGlkPSJzaCIgeD0iLTIwJSIgeT0iLTIwJSIgd2lkdGg9IjE0MCUiIGhlaWdodD0iMTQwJSI+PGZlRHJvcFNoYWRvdyBkeD0iMCIgZHk9IjEyIiBzdGREZXZpYXRpb249IjAiIGZsb29kLWNvbG9yPSIjMDAwMDAwIiBmbG9vZC1vcGFjaXR5PSIwLjM1Ii8+PC9maWx0ZXI+PC9kZWZzPjxnIGNsaXAtcGF0aD0idXJsKCNjKSI+PHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIGZpbGw9IiM1NTUwNWMiLz48cGF0aCBkPSJNMjU2IDI1NkwxMDQ2LjIgMzgxLjFMOTY4LjggNjE5LjJaTTI1NiAyNTZMODIxLjcgODIxLjdMNjE5LjIgOTY4LjhaTTI1NiAyNTZMMzgxLjEgMTA0Ni4yTDEzMC45IDEwNDYuMlpNMjU2IDI1NkwtMTA3LjIgOTY4LjhMLTMwOS43IDgyMS43Wk0yNTYgMjU2TC00NTYuOCA2MTkuMkwtNTM0LjIgMzgxLjFaTTI1NiAyNTZMLTUzNC4yIDEzMC45TC00NTYuOCAtMTA3LjJaTTI1NiAyNTZMLTMwOS43IC0zMDkuN0wtMTA3LjIgLTQ1Ni44Wk0yNTYgMjU2TDEzMC45IC01MzQuMkwzODEuMSAtNTM0LjJaTTI1NiAyNTZMNjE5LjIgLTQ1Ni44TDgyMS43IC0zMDkuN1pNMjU2IDI1Nkw5NjguOCAtMTA3LjJMMTA0Ni4yIDEzMC45WiIgZmlsbD0iI2IwNTI1YSIvPjxnIGZpbHRlcj0idXJsKCNzaCkiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI1NiAyNTYpIHNjYWxlKDAuNzAyOSkiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAgLTEyKSBzY2FsZSgwLjkpIj48cGF0aCBkPSJNMCAtMTkwIEMtMzggLTEyNCAtMTgwIC02NiAtMTgwIDI4IEMtMTgwIDEwNCAtOTUgMTMzIC0yOCA4NiBDLTM4IDEzMyAtNTcgMTY2IC05MCAxOTAgTDkwIDE5MCBDNTcgMTY2IDM4IDEzMyAyOCA4NiBDOTUgMTMzIDE4MCAxMDQgMTgwIDI4IEMxODAgLTY2IDM4IC0xMjQgMCAtMTkwIFoiIGZpbGw9InVybCgjZ3MpIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0xMzggMTQgQy0xMzggLTM0IC03OCAtODIgLTQwIC0xMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdhNzM5MCIgc3Ryb2tlLXdpZHRoPSIxMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9nPjxwYXRoIGQ9Ik0yMC43IDQ0LjEgTDQzLjUgNDcuOCBMNDMuNSA2OC4yIEwyMC43IDcxLjkgTDE1LjAgODkuNSBMMzEuMiAxMDUuOCBMMTkuMiAxMjIuNCBMLTEuMyAxMTEuOSBMLTE2LjQgMTIyLjggTC0xMi44IDE0NS42IEwtMzIuMiAxNTEuOSBMLTQyLjcgMTMxLjQgTC02MS4zIDEzMS40IEwtNzEuOCAxNTEuOSBMLTkxLjIgMTQ1LjYgTC04Ny42IDEyMi44IEwtMTAyLjcgMTExLjkgTC0xMjMuMiAxMjIuNCBMLTEzNS4yIDEwNS44IEwtMTE5LjAgODkuNSBMLTEyNC43IDcxLjkgTC0xNDcuNSA2OC4yIEwtMTQ3LjUgNDcuOCBMLTEyNC43IDQ0LjEgTC0xMTkuMCAyNi41IEwtMTM1LjIgMTAuMiBMLTEyMy4yIC02LjQgTC0xMDIuNyA0LjEgTC04Ny42IC02LjggTC05MS4yIC0yOS42IEwtNzEuOCAtMzUuOSBMLTYxLjMgLTE1LjQgTC00Mi43IC0xNS40IEwtMzIuMiAtMzUuOSBMLTEyLjggLTI5LjYgTC0xNi40IC02LjggTC0xLjMgNC4xIEwxOS4yIC02LjQgTDMxLjIgMTAuMiBMMTUuMCAyNi41IFoiIGZpbGw9InVybCgjZ28pIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iLTUyIiBjeT0iNTgiIHI9IjQ4LjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2M5N2ExNCIgc3Ryb2tlLXdpZHRoPSI3Ii8+PGNpcmNsZSBjeD0iLTUyIiBjeT0iNTgiIHI9IjIzLjAiIGZpbGw9IiNmZmZhZjAiIHN0cm9rZT0iIzExMTExMSIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNLTEwOS42IDQyLjYgQTU5LjUgNTkuNSAwIDAgMSAtNjcuNCAwLjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZTNhNiIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMTMxLjQgLTI4LjUgTDE0Ny44IC0xOS4xIEwxNDEuMSAtMi45IEwxMjIuOCAtNy44IEwxMTIuMiAyLjggTDExNy4xIDIxLjEgTDEwMC45IDI3LjggTDkxLjUgMTEuNCBMNzYuNSAxMS40IEw2Ny4xIDI3LjggTDUwLjkgMjEuMSBMNTUuOCAyLjggTDQ1LjIgLTcuOCBMMjYuOSAtMi45IEwyMC4yIC0xOS4xIEwzNi42IC0yOC41IEwzNi42IC00My41IEwyMC4yIC01Mi45IEwyNi45IC02OS4xIEw0NS4yIC02NC4yIEw1NS44IC03NC44IEw1MC45IC05My4xIEw2Ny4xIC05OS44IEw3Ni41IC04My40IEw5MS41IC04My40IEwxMDAuOSAtOTkuOCBMMTE3LjEgLTkzLjEgTDExMi4yIC03NC44IEwxMjIuOCAtNjQuMiBMMTQxLjEgLTY5LjEgTDE0Ny44IC01Mi45IEwxMzEuNCAtNDMuNSBaIiBmaWxsPSJ1cmwoI2dvKSIgc3Ryb2tlPSIjMTExMTExIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9Ijg0IiBjeT0iLTM2IiByPSIzMy4wIiBmaWxsPSJub25lIiBzdHJva2U9IiNjOTdhMTQiIHN0cm9rZS13aWR0aD0iNyIvPjxjaXJjbGUgY3g9Ijg0IiBjeT0iLTM2IiByPSIxNS44IiBmaWxsPSIjZmZmYWYwIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTQ0LjQgLTQ2LjYgQTQwLjkgNDAuOSAwIDAgMSA3My40IC03NS42IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmUzYTYiIHN0cm9rZS13aWR0aD0iOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9nPjwvZz48L2c+PC9zdmc+" alt=""><span><b>Generator</b></span></a>
+  <a class="tile" href="#dealer"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImdzIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNGQ0ODU4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWMxYTIxIi8+PC9saW5lYXJHcmFkaWVudD4KPGxpbmVhckdyYWRpZW50IGlkPSJnbyIgeDE9IjAiIHkxPSIwIiB4Mj0iMSIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmYzk2NCIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2UwOGYxZiIvPjwvbGluZWFyR3JhZGllbnQ+CjxsaW5lYXJHcmFkaWVudCBpZD0iZ2MiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZhZjAiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNlMmQ2YzAiLz48L2xpbmVhckdyYWRpZW50Pgo8bGluZWFyR3JhZGllbnQgaWQ9ImdsIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZjRmYmZkIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjYmNkOWUyIi8+PC9saW5lYXJHcmFkaWVudD48Y2xpcFBhdGggaWQ9ImMiPjxyZWN0IHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiByeD0iMTEyIi8+PC9jbGlwUGF0aD48ZmlsdGVyIGlkPSJzaCIgeD0iLTIwJSIgeT0iLTIwJSIgd2lkdGg9IjE0MCUiIGhlaWdodD0iMTQwJSI+PGZlRHJvcFNoYWRvdyBkeD0iMCIgZHk9IjEyIiBzdGREZXZpYXRpb249IjAiIGZsb29kLWNvbG9yPSIjMDAwMDAwIiBmbG9vZC1vcGFjaXR5PSIwLjM1Ii8+PC9maWx0ZXI+PC9kZWZzPjxnIGNsaXAtcGF0aD0idXJsKCNjKSI+PHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIGZpbGw9IiM1NTUwNWMiLz48cGF0aCBkPSJNMjU2IDI1NkwxMDQ2LjIgMzgxLjFMOTY4LjggNjE5LjJaTTI1NiAyNTZMODIxLjcgODIxLjdMNjE5LjIgOTY4LjhaTTI1NiAyNTZMMzgxLjEgMTA0Ni4yTDEzMC45IDEwNDYuMlpNMjU2IDI1NkwtMTA3LjIgOTY4LjhMLTMwOS43IDgyMS43Wk0yNTYgMjU2TC00NTYuOCA2MTkuMkwtNTM0LjIgMzgxLjFaTTI1NiAyNTZMLTUzNC4yIDEzMC45TC00NTYuOCAtMTA3LjJaTTI1NiAyNTZMLTMwOS43IC0zMDkuN0wtMTA3LjIgLTQ1Ni44Wk0yNTYgMjU2TDEzMC45IC01MzQuMkwzODEuMSAtNTM0LjJaTTI1NiAyNTZMNjE5LjIgLTQ1Ni44TDgyMS43IC0zMDkuN1pNMjU2IDI1Nkw5NjguOCAtMTA3LjJMMTA0Ni4yIDEzMC45WiIgZmlsbD0iI2IwNTI1YSIvPjxnIGZpbHRlcj0idXJsKCNzaCkiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI1NiAyNTYpIHNjYWxlKDAuNzAyOSkiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDAgLTEwKSBzY2FsZSgwLjkyKSI+PHBhdGggZD0iTTAgLTE5MCBDLTM4IC0xMjQgLTE4MCAtNjYgLTE4MCAyOCBDLTE4MCAxMDQgLTk1IDEzMyAtMjggODYgQy0zOCAxMzMgLTU3IDE2NiAtOTAgMTkwIEw5MCAxOTAgQzU3IDE2NiAzOCAxMzMgMjggODYgQzk1IDEzMyAxODAgMTA0IDE4MCAyOCBDMTgwIC02NiAzOCAtMTI0IDAgLTE5MCBaIiBmaWxsPSJ1cmwoI2dzKSIgc3Ryb2tlPSIjMTExMTExIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTM4IDE0IEMtMTM4IC0zNCAtNzggLTgyIC00MCAtMTIwIiBmaWxsPSJub25lIiBzdHJva2U9IiM3YTczOTAiIHN0cm9rZS13aWR0aD0iMTIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvZz48cGF0aCBkPSJNLTI0IDE0IFEwIC00IDI0IDE0IiBmaWxsPSJub25lIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iMjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMjQgMTQgUTAgLTQgMjQgMTQiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNnbykiIHN0cm9rZS13aWR0aD0iMTIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTM0IDEyIEwtMTgyIC02IiBmaWxsPSJub25lIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iMjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTM0IDEyIEwtMTgyIC02IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjZ28pIiBzdHJva2Utd2lkdGg9IjEyIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48cGF0aCBkPSJNMTM0IDEyIEwxODIgLTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzExMTExMSIgc3Ryb2tlLXdpZHRoPSIyNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTEzNCAxMiBMMTgyIC02IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjZ28pIiBzdHJva2Utd2lkdGg9IjEyIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48Y2lyY2xlIGN4PSItNzgiIGN5PSIzNCIgcj0iNjAiIGZpbGw9InVybCgjZ28pIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iLTc4IiBjeT0iMzQiIHI9IjQyIiBmaWxsPSJ1cmwoI2dsKSIgc3Ryb2tlPSIjMTExMTExIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTA0IDI4IEEyOCAyOCAwIDAgMSAtODQgOCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0tMTI4IDIwIEE1MiA1MiAwIDAgMSAtOTIgLTE2IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmUzYTYiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iNzgiIGN5PSIzNCIgcj0iNjAiIGZpbGw9InVybCgjZ28pIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PGNpcmNsZSBjeD0iNzgiIGN5PSIzNCIgcj0iNDIiIGZpbGw9InVybCgjZ2wpIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTUyIDI4IEEyOCAyOCAwIDAgMSA3MiA4IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTTI4IDIwIEE1MiA1MiAwIDAgMSA2NCAtMTYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZTNhNiIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48L2c+PC9nPjwvZz48L3N2Zz4=" alt=""><span><b>Dealer</b></span></a>
+  <a class="tile" href="#scoring"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImdzIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNGQ0ODU4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWMxYTIxIi8+PC9saW5lYXJHcmFkaWVudD4KPGxpbmVhckdyYWRpZW50IGlkPSJnbyIgeDE9IjAiIHkxPSIwIiB4Mj0iMSIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2ZmYzk2NCIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iI2UwOGYxZiIvPjwvbGluZWFyR3JhZGllbnQ+CjxsaW5lYXJHcmFkaWVudCBpZD0iZ2MiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNmZmZhZjAiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNlMmQ2YzAiLz48L2xpbmVhckdyYWRpZW50Pgo8bGluZWFyR3JhZGllbnQgaWQ9ImdsIiB4MT0iMCIgeTE9IjAiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZjRmYmZkIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjYmNkOWUyIi8+PC9saW5lYXJHcmFkaWVudD48Y2xpcFBhdGggaWQ9ImMiPjxyZWN0IHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiByeD0iMTEyIi8+PC9jbGlwUGF0aD48ZmlsdGVyIGlkPSJzaCIgeD0iLTIwJSIgeT0iLTIwJSIgd2lkdGg9IjE0MCUiIGhlaWdodD0iMTQwJSI+PGZlRHJvcFNoYWRvdyBkeD0iMCIgZHk9IjEyIiBzdGREZXZpYXRpb249IjAiIGZsb29kLWNvbG9yPSIjMDAwMDAwIiBmbG9vZC1vcGFjaXR5PSIwLjM1Ii8+PC9maWx0ZXI+PC9kZWZzPjxnIGNsaXAtcGF0aD0idXJsKCNjKSI+PHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIGZpbGw9IiM1NTUwNWMiLz48cGF0aCBkPSJNMjU2IDI1NkwxMDQ2LjIgMzgxLjFMOTY4LjggNjE5LjJaTTI1NiAyNTZMODIxLjcgODIxLjdMNjE5LjIgOTY4LjhaTTI1NiAyNTZMMzgxLjEgMTA0Ni4yTDEzMC45IDEwNDYuMlpNMjU2IDI1NkwtMTA3LjIgOTY4LjhMLTMwOS43IDgyMS43Wk0yNTYgMjU2TC00NTYuOCA2MTkuMkwtNTM0LjIgMzgxLjFaTTI1NiAyNTZMLTUzNC4yIDEzMC45TC00NTYuOCAtMTA3LjJaTTI1NiAyNTZMLTMwOS43IC0zMDkuN0wtMTA3LjIgLTQ1Ni44Wk0yNTYgMjU2TDEzMC45IC01MzQuMkwzODEuMSAtNTM0LjJaTTI1NiAyNTZMNjE5LjIgLTQ1Ni44TDgyMS43IC0zMDkuN1pNMjU2IDI1Nkw5NjguOCAtMTA3LjJMMTA0Ni4yIDEzMC45WiIgZmlsbD0iI2IwNTI1YSIvPjxnIGZpbHRlcj0idXJsKCNzaCkiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI1NiAyNTYpIHNjYWxlKDAuNzAyOSkiPjxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0xNCAwKSBzY2FsZSgwLjkpIj48cGF0aCBkPSJNMCAtMTkwIEMtMzggLTEyNCAtMTgwIC02NiAtMTgwIDI4IEMtMTgwIDEwNCAtOTUgMTMzIC0yOCA4NiBDLTM4IDEzMyAtNTcgMTY2IC05MCAxOTAgTDkwIDE5MCBDNTcgMTY2IDM4IDEzMyAyOCA4NiBDOTUgMTMzIDE4MCAxMDQgMTgwIDI4IEMxODAgLTY2IDM4IC0xMjQgMCAtMTkwIFoiIGZpbGw9InVybCgjZ3MpIiBzdHJva2U9IiMxMTExMTEiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PHBhdGggZD0iTS0xMzggMTQgQy0xMzggLTM0IC03OCAtODIgLTQwIC0xMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzdhNzM5MCIgc3Ryb2tlLXdpZHRoPSIxMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9nPjxnIHRyYW5zZm9ybT0icm90YXRlKDQwKSBzY2FsZSgwLjg2KSI+CjxwYXRoIGQ9Ik0tMjQgLTIwMCBRLTI0IC0yMjYgMCAtMjI2IFEyNCAtMjI2IDI0IC0yMDAgTDI2IDQwIEwtMjYgNDAgWiIgZmlsbD0idXJsKCNnYykiIHN0cm9rZT0iIzExMTExMSIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTS0yNiAtMTAgTDI2IC0xMCBMMjYgOCBMLTI2IDggWiIgZmlsbD0idXJsKCNnbykiIHN0cm9rZT0iIzExMTExMSIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTggLTE5NiBMOCAtMTIwIiBzdHJva2U9InVybCgjZ28pIiBzdHJva2Utd2lkdGg9IjEwIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNOCAtMTk2IEw4IC0xMjAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzExMTExMSIgc3Ryb2tlLXdpZHRoPSIzIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTS0xMiAtMTkwIEwtMTIgLTQwIiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+CjxwYXRoIGQ9Ik0tMjYgNDAgTDI2IDQwIEwxOSAxMDQgTC0xOSAxMDQgWiIgZmlsbD0iIzJlMmEzNiIgc3Ryb2tlPSIjMTExMTExIiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8cGF0aCBkPSJNLTIwIDEwMCBDLTIyIDE2MCAtOSAyMTAgMCAyNDQgQzkgMjEwIDIyIDE2MCAyMCAxMDAgWiIgZmlsbD0idXJsKCNnbykiIHN0cm9rZT0iIzExMTExMSIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KPHBhdGggZD0iTTAgMTY4IEwwIDIzNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMTExMTExIiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjAiIGN5PSIxNjQiIHI9IjciIGZpbGw9IiMxMTExMTEiLz48L2c+PC9nPjwvZz48L2c+PC9zdmc+" alt=""><span><b>Scoring</b></span></a>
+  <div class="hrow"><button class="hx" id="sample" type="button">Example</button><button class="hx" id="sheet" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Tracing sheet</button></div><p class="hnote" id="dlnote" hidden></p><p class="hnote" id="hNote" hidden></p>
+</nav></section>
+<section class="view" id="vGen"><div class="wrap">
+  <div class="bar"><a class="home" href="#" aria-label="Back to start"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a><h1>Generator</h1><span class="setinfo" aria-label="Loaded boards"></span></div>
+  <section class="blk">
+    <h2>Generate boards</h2>
+    <div class="seg" id="gN" aria-label="Number of boards"></div>
+    <button class="go" id="gGo" type="button"><svg viewBox="0 0 24 24"><path d="M3 7h3c4 0 5 10 9 10h5"/><path d="M17 14l3 3-3 3"/><path d="M3 17h3c1.4 0 2.4-1.2 3.3-2.8"/><path d="M12.7 9.8C13.6 8.2 14.6 7 16 7h4"/><path d="M17 4l3 3-3 3"/></svg><span id="gGoT">Shuffle</span></button>
+    <p class="gmsg" id="gMsg" aria-live="polite"></p>
+  </section>
+  <section class="blk">
+    <h2>Load boards</h2>
+    <div class="prow"><input class="paste" id="gPaste" type="text" inputmode="text" autocomplete="off" placeholder="Paste PBN" aria-label="Paste PBN"><a class="ghost filebtn" href="https://ultimatthi.github.io/tools/deck-reader/pbn.html" target="_blank" rel="noopener">Open file ↗</a></div>
+    <input id="gFile" type="file" hidden><div hidden></div>
+    <p class="gmsg bad" id="gErr"></p>
+  </section>
+  <section class="blk" id="gParBlk" hidden>
+    <h2>Visualize boards</h2>
+    <button class="ghost wide" id="gParBtn" type="button" aria-expanded="false" aria-controls="gParBody">Show par chart</button>
+    <div id="gParBody" hidden>
+    <div class="pfig"><svg id="gFig" role="img" aria-label="Par per board as waterfall"></svg></div>
+    <p class="pcap" id="gPcap"></p>
+    </div>
+  </section>
+  <section class="blk">
+    <h2>View boards</h2>
+    <button class="ghost wide" id="gShow" type="button" aria-expanded="false">Show boards</button>
+    <div id="gOut" aria-live="polite"></div>
+  </section>
+</div></section>
+
+<section class="view" id="vDeal">
+<div class="wrap">
+  <div class="bar"><a class="home" href="#" aria-label="Back to start"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a><h1>Dealer</h1><span class="setinfo" aria-label="Loaded boards"></span></div>
+  <div id="setup" hidden><span id="pbnInfo"></span><input id="pbnbox" type="hidden"></div>
+  <section class="blk art" id="deckBlk">
+    <h2>Scan deck<span class="sum"><span id="deckSum">No deck yet</span></span></h2>
+    <div class="prow">
+      <input class="pastebox" id="pastebox" type="text" inputmode="text" autocomplete="off" placeholder="Paste scan result" aria-label="Paste scan result">
+      <a class="ghost" id="liveLink" href="https://ultimatthi.github.io/tools/deck-reader/" target="_blank" rel="noopener">Scanner ↗</a>
+    </div>
+  </section>
+  <section class="blk deal art" id="deal">
+    <h2>Deal deck</h2>
+        <div class="dealbar">
+      <button class="ghost sq" id="bPrev" type="button" aria-label="Previous board">‹</button>
+      <div class="bsel"><select id="board" aria-label="Board"></select></div>
+      <button class="ghost sq" id="bNext" type="button" aria-label="Next board">›</button>
+    </div>
+    <small class="binfo" id="bInfo"></small>
+    <div class="table" id="table">
+      <span class="seat" data-h="N">N</span><span class="seat" data-h="E">E</span><span class="seat" data-h="S">S</span><span class="seat" data-h="W">W</span>
+      <div class="mid"><svg class="arrow" id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 L80 44 H60 V92 H40 V44 H20 Z"/></svg></div>
+    </div>
+    <p class="cnt" id="dStep"></p>
+    <p class="dmsg" id="dMsg"></p>
+    <div class="dctl">
+      <button class="rbtn" id="dBack" type="button" aria-label="One card back">‹</button>
+      <button class="pill" id="dGo" type="button">Start</button>
+      <button class="rbtn" id="dFwd" type="button" aria-label="One card forward">›</button>
+    </div>
+    <div class="dctl2"><button class="linkbtn" id="dReset" type="button">Restart</button></div>
+  </section>
+  <section class="blk art" id="showBlk">
+    <h2>Show deck</h2>
+    <button class="ghost wide" id="peekBtn" type="button" disabled aria-expanded="false">Show deck</button>
+    <section class="peek" id="out" hidden aria-live="polite">
+    <div class="status"><b id="st"></b><span id="meta"></span></div>
+    <ol class="deck" id="deck"></ol>
+    <div id="missWrap" hidden><p class="sub">Not found</p><ul class="deck" id="miss"></ul></div>
+    <div class="tools" id="tools">
+      <button class="ghost" id="list" type="button" aria-expanded="false">Show list</button>
+    </div>
+    <ol class="plain" id="plain" hidden></ol>
+  </section>
+    <div class="stage peek" id="stage" hidden>
+    <div id="empty" hidden></div>
+    <div class="cam" id="cam" hidden>
+      <video id="vid" playsinline muted autoplay></video>
+      <canvas id="guide"></canvas>
+      <div class="ver sa" id="ver">v25</div>
+      <div class="hint" id="hint">Whole deck edge in the frame, ends visible</div>
+      <div class="camctl">
+        <button class="cbtn" id="zoom" type="button">1×</button>
+        <button class="cbtn" id="torch" type="button" hidden aria-pressed="false">Light</button>
+        <button class="shoot" id="shoot" type="button" aria-label="Scan">Scan</button>
+        <button class="cbtn" id="turn" type="button" aria-label="Turn frame">⟳</button>
+      </div>
+      <button class="cbtn useany" id="useAny" type="button" hidden>Use anyway</button>
+    </div>
+    <canvas id="cv" hidden></canvas>
+    <div class="busy" id="busy" hidden>Reading…</div>
+  </div>
+  <div class="legend peek" id="legend" hidden><span style="--c:#ff3b4f">search lines</span><span style="--c:#36e07a">traced landmarks</span><span style="--c:#ffd34d">top card</span></div>
+  
+  </section>
+  <div hidden><input id="pbnFile" type="file" accept=".pbn,.txt,text/plain" aria-label="Load PBN file"><input id="file" type="file" accept="image/*" aria-label="Upload photo"></div>
+  
+  <section class="done sa" id="done" hidden aria-live="polite">
+    <b id="doneN"></b>
+    <p id="doneMsg"></p>
+    <button class="pill" id="doneCopy" type="button" hidden>Copy result</button>
+    <button class="cbtn" id="again" type="button">Scan again</button>
+  </section>
+  <section class="done sa" id="nocam" hidden>
+    <p>The live camera is not available here.</p>
+    <label class="pill" for="file4">Take photo<input id="file4" type="file" accept="image/*" capture="environment" aria-label="Take photo"></label>
+  </section>
+</div>
+</section>
+<section class="view" id="vScore">
+<div class="wrap">
+  <div class="bar"><a class="home" href="#" aria-label="Back to start"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a><h1>Scoring</h1><span class="setinfo" aria-label="Loaded boards"></span></div>
+  <section class="sblk"><h2>Score<button class="ic" id="scnewBtn">Reset</button></h2>
+  <div class="top">
+    <span class="pill">Board<b id="scbd"></b></span>
+    <span class="pill">Dealer<b id="scdl"></b></span>
+    <span class="pill" id="scvp">Vulnerable<b id="scvl"></b></span>
+  </div>
+  <div class="srow"><button class="round" id="scundoBtn" aria-label="Undo last board"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button><div class="board" aria-live="polite">
+    <div class="lab">North–South</div>
+    <div class="ns" id="scnet">0</div>
+  </div><button class="round main" id="scpenBtn" aria-label="Enter board"><svg viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8 20H4v-4z"/><path d="M13.5 6.5l4 4"/></svg></button></div>
+  </section>
+
+  <section class="sblk hb"><h2>History</h2>
+  <div class="hist" id="schBody"></div>
+  <div class="seg hm" id="schMode" role="group" aria-label="Chart"></div>
+  </section>
+
+  
+</div>
+
+<!-- Enter board -->
+<div class="ov" id="scovIn" role="dialog" aria-modal="true" aria-labelledby="scinT">
+  <div class="dlg">
+    <div class="hd"><h2 id="scinT"></h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="seg" id="scside"></div>
+    <div class="seg" id="sclv"></div>
+    <div class="seg" id="scst"></div>
+    <div class="res"><button id="scminus" aria-label="One trick fewer">−</button><output id="scrs"></output><button id="scplus" aria-label="One trick more">+</button></div>
+    <p class="ddl" id="scdd"></p>
+    <button class="go" id="scgo"></button>
+  </div>
+</div>
+
+
+<!-- New game -->
+<div class="ov" id="scovN" role="dialog" aria-modal="true" aria-labelledby="scnT">
+  <div class="dlg">
+    <div class="hd"><h2 id="scnT">Reset scores</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="nInfo" id="scnInfo"></p>
+    <button class="go" id="scstart" style="margin-top:6px">Reset</button>
+  </div>
+</div>
+
+</section>
+<script>// Shared between the three parts: the current board set (PBN) and the hand diagram
+window.BR = (() => {
+  const SEATS = 'NESW', NAME = { N: 'North', E: 'East', S: 'South', W: 'West' };
+  const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  let pbn = '', cache = null;
+  try { pbn = localStorage.getItem('deckPbn') || ''; } catch (e) {}
+  // Double-dummy tricks per declarer and strain, from [DoubleDummyTricks] (20 hex digits: N S E W, each NT S H D C)
+  // or from an [OptimumResultTable] ("N NT 9" lines). Keys: seat -> { N(T), S, H, D, C }.
+  const STR = ['N', 'S', 'H', 'D', 'C'];
+  function ddOf(b, chunk) {
+    const dd = {};
+    const h = (b.DoubleDummyTricks || '').trim();
+    if (/^[0-9a-dA-D]{20}$/.test(h)) 'NSEW'.split('').forEach((seat, i) => { dd[seat] = {}; STR.forEach((st, j) => dd[seat][st] = parseInt(h[i * 5 + j], 16)); });
+    else if ('OptimumResultTable' in b) for (const m of chunk.matchAll(/^\s*([NESW])\s+(NT|[SHDC])\s+(\d+)\s*$/gm)) { (dd[m[1]] = dd[m[1]] || {})[m[2][0]] = +m[3]; }
+    return Object.keys(dd).length === 4 ? dd : null;
+  }
+  function parse(txt) {
+    const out = [];
+    for (const chunk of (txt || '').split(/(?=\[Board\s)/)) {
+      const b = {};
+      for (const m of chunk.matchAll(/\[(\w+)\s+"([^"]*)"\]/g)) if (!(m[1] in b)) b[m[1]] = m[2];
+      if (!b.Board || !b.Deal || !/:/.test(b.Deal)) continue;
+      const [first, rest] = b.Deal.trim().split(':'), hands = {};
+      let s = SEATS.indexOf(first.trim().toUpperCase()[0]); if (s < 0) s = 0;
+      rest.trim().split(/\s+/).forEach((h, k) => { hands[SEATS[(s + k) % 4]] = h === '-' ? null : (h.split('.').concat(['', '', '', ''])).slice(0, 4).map(x => x.toUpperCase()); });
+      out.push({ ...b, hands, dd: ddOf(b, chunk), par: b.OptimumScore || '' });
+    }
+    return out;
+  }
+  function ddTable(b) {
+    if (!b.dd) return '';
+    const head = ['NT', '♠', '♥\uFE0E', '♦\uFE0E', '♣'].map((t, i) => `<th${i === 2 || i === 3 ? ' class="r"' : ''}>${t}</th>`).join('');
+    const rows = 'NSEW'.split('').map(x => `<tr><th>${x}</th>${STR.map(st => { const t = b.dd[x][st]; return `<td class="${t >= 7 ? 'mk' : ''}">${t >= 7 ? t - 6 : '–'}</td>`; }).join('')}</tr>`).join('');
+    return `<table class="ddt"><caption>Double dummy contracts that make${b.par ? ' · Par ' + esc(b.par) : ''}</caption><tr><th></th>${head}</tr>${rows}</table>`;
+  }
+  const hcp = h => h ? h.join('').split('').reduce((a, c) => a + ({ A: 4, K: 3, Q: 2, J: 1 }[c] || 0), 0) : 0;
+  function diagram(b) {
+    const V = b.Vulnerable || 'None', vul = x => V === 'All' || V === 'Both' || V.includes(x === 'N' || x === 'S' ? 'NS' : 'EW');
+    const hand = x => {
+      const h = b.hands[x];
+      const lines = h ? h.map((cs, i) => `<div><span class="su${i === 1 || i === 2 ? ' r' : ''}">${'♠♥♦♣'[i]}\uFE0E</span>${cs ? esc(cs) : '<span class="void">—</span>'}</div>`).join('') : '<div class="void">—</div>';
+      return `<div class="hand ${x.toLowerCase()}"><div class="who">${NAME[x]} · <i>${hcp(h)} HCP</i></div>${lines}</div>`;
+    };
+    const ctr = SEATS.split('').map(x => `<span class="${x}${vul(x) ? ' v' : ''}${b.Dealer === x ? ' d' : ''}">${x}</span>`).join('');
+    return `${''}<div class="dia" role="img" aria-label="Board ${esc(b.Board)}, dealer ${esc(b.Dealer || '?')}, vulnerable ${esc(V)}">${hand('N')}${hand('W')}${hand('E')}${hand('S')}</div>${ddTable(b)}`;
+  }
+  let dl = null;
+  (async () => { try { if (window.claude && claude.use) dl = await claude.use('downloads'); } catch (e) {} })();
+  // the loaded board set, shown quietly at the top right of all three parts
+  let name = '';
+  try { name = localStorage.getItem('deckName') || ''; } catch (e) {}
+  function info() {
+    const n = parse(pbn).length, m = /^%\s*file:\s*([^\s\[]+)/m.exec(pbn || ''), t = n ? `${name || (m && m[1]) || 'Boards'} · ${n} boards` : 'No boards';
+    document.querySelectorAll('.setinfo').forEach(e => { e.textContent = t; e.title = t; });
+  }
+  return {
+    esc, parse, diagram, ddTable, hcp, onShow: {}, info,
+    setName(t) { name = t || ''; try { localStorage.setItem('deckName', name); } catch (e) {} info(); },
+    get pbn() { return pbn; },
+    setPbn(t) { pbn = t; cache = null; },
+    boards() { if (!cache) cache = parse(pbn); return cache; },
+    get dl() { return dl; },
+    dealOn: () => document.getElementById('vDeal').classList.contains('on'),
+  };
+})();
+</script>
+<script>{
+const $ = id => document.getElementById(id);
+const R = 'AKQJT98765432', SEATS = 'NESW', VUL = ['None', 'NS', 'EW', 'All'], COUNTS = [4, 8, 12, 16, 20, 24, 28, 32];
+const vulOf = n => VUL[((n - 1) % 4 + Math.floor((n - 1) / 4)) % 4], dealerOf = n => SEATS[(n - 1) % 4];
+let G = { n: 16, pbn: '', at: '', idx: 0, name: '' };
+try { Object.assign(G, JSON.parse(localStorage.getItem('gen1') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('gen1', JSON.stringify(G)); } catch (e) {} };
+// unbiased random integer below n from the browser's crypto source
+const rnd = n => { const a = new Uint32Array(1), lim = Math.floor(2 ** 32 / n) * n; let x; do { crypto.getRandomValues(a); x = a[0]; } while (x >= lim); return x % n; };
+function shuffleDeal() {
+  const d = [...Array(52).keys()];
+  for (let i = 51; i > 0; i--) { const j = rnd(i + 1); [d[i], d[j]] = [d[j], d[i]]; }
+  const h = [0, 1, 2, 3].map(() => [[], [], [], []]);
+  d.forEach((c, k) => h[Math.floor(k / 13)][Math.floor(c / 13)].push(c % 13));
+  return 'N:' + h.map(x => x.map(s => s.sort((a, b) => a - b).map(r => R[r]).join('')).join('.')).join(' ');
+}
+const pad = v => String(v).padStart(2, '0');
+// file name of a new set: date and a running number for the day, e.g. 2026-12-06-001.pbn
+function newName() {
+  const t = new Date(), day = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+  let q = { day, n: 0 };
+  try { const o = JSON.parse(localStorage.getItem('genSeq') || '{}'); if (o.day === day) q.n = +o.n || 0; } catch (e) {}
+  q.n++; try { localStorage.setItem('genSeq', JSON.stringify(q)); } catch (e) {}
+  return `${day}-${String(q.n).padStart(3, '0')}.pbn`;
+}
+// the current board set, generated or loaded: it goes straight to the Dealer and to Scoring
+function setSet(txt, name) {
+  G.pbn = txt; G.name = name; G.at = new Date().toISOString(); G.idx = 0;
+  if (BR.loadDeal) BR.loadDeal(txt, name); else BR.setPbn(txt);
+  BR.setName(name);
+}
+function loadText(txt, name) {
+  $('gErr').textContent = '';
+  if (!BR.parse(txt).length) { $('gErr').textContent = 'No boards with a Deal found' + (name ? ' in ' + name : ''); return false; }
+  if (!name) { const m = /^%\s*file:\s*([^\s\[]+)/m.exec(txt); name = m ? m[1] : 'Pasted PBN'; }
+  setSet(txt, name); save(); out(); return true;
+}
+function controls() {
+  $('gN').innerHTML = COUNTS.map(k => `<button type="button" data-v="${k}" class="${k === G.n ? 'on' : ''}">${k}</button>`).join('');
+  if (!job) $('gGoT').textContent = `Deal ${G.n} balanced boards`;
+}
+const when = iso => { try { return new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+let boards = [];
+let shown = false;
+// Waterfall of the par scores (NS point of view), as Scoring draws played results: what the session looks like at par
+const parNs = b => { const m = /^(NS|EW)\s+(-?\d+)/.exec(b.par || ''); return m ? (m[1] === 'NS' ? 1 : -1) * m[2] : null; };
+const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+let pars = [], pro = null;
+function drawPar() {
+  const s = $('gFig'); if (!s || !pars.length) return;
+  const W = s.clientWidth, H = s.clientHeight, L = 46, R = 10, T = 12, B = 24, N = pars.length;
+  if (W < 80 || H < 60) return; // closed or not laid out yet
+  const cum = [0]; pars.forEach(v => cum.push(cum[cum.length - 1] + v));
+  const lo = Math.min(0, ...cum), hi = Math.max(0, ...cum), span = hi - lo || 100, y0 = lo - span * .06, y1 = hi + span * .06;
+  const cw = (W - L - R) / N, bw = Math.max(3, Math.min(28, cw * .68));
+  const X = i => L + cw * i + cw / 2, Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+  let g = `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="#8f7f68" stroke-dasharray="3 4"/><text x="${L - 8}" y="${Y(0) + 4}" fill="#6b5d4c" font-size="12" text-anchor="end">0</text>`;
+  // max and min labels, unless they would sit on the 0 label
+  if (hi > 0 && Y(0) - Y(hi) >= 14) g += `<text x="${L - 8}" y="${Y(hi) + 4}" font-size="12" text-anchor="end" fill="#244a78">${sgn(hi)}</text>`;
+  if (lo < 0 && Y(lo) - Y(0) >= 14) g += `<text x="${L - 8}" y="${Y(lo) + 4}" font-size="12" text-anchor="end" fill="#8c1d32">${sgn(lo)}</text>`;
+  const step = N > 16 ? 8 : 4;
+  for (let i = step; i <= N; i += step) g += `<text x="${X(i - 1)}" y="${H - 6}" fill="#6b5d4c" font-size="12" text-anchor="middle">${i}</text>`;
+  let cn = '';
+  pars.forEach((v, i) => {
+    const a = cum[i], b = cum[i + 1], cur = shown && i === G.idx;
+    if (i < N - 1) cn += `<line x1="${X(i) - bw / 2}" x2="${X(i + 1) + bw / 2}" y1="${Y(b)}" y2="${Y(b)}" stroke="#2a211a" stroke-width="2"/>`;
+    g += `<rect x="${X(i) - bw / 2}" y="${Y(Math.max(a, b))}" width="${bw}" height="${Math.max(1.5, Math.abs(Y(a) - Y(b)))}" rx="2" fill="${v >= 0 ? '#244a78' : '#8c1d32'}"${cur ? ' stroke="#2a211a" stroke-width="2"' : ''}/>`;
+    g += `<rect class="hit" data-i="${i}" x="${L + cw * i}" y="${T}" width="${cw}" height="${H - T - B}" fill="transparent"><title>Board ${i + 1}: par NS ${sgn(v)}</title></rect>`;
+  });
+  s.innerHTML = g + cn;
+}
+let parOpen = false;
+$('gParBtn').onclick = () => { parOpen = !parOpen; $('gParBody').hidden = !parOpen; $('gParBtn').textContent = parOpen ? 'Hide par chart' : 'Show par chart'; $('gParBtn').setAttribute('aria-expanded', parOpen); drawPar(); };
+$('gFig').addEventListener('click', e => { const h = e.target.closest('.hit'); if (!h) return; G.idx = +h.dataset.i; shown = true; save(); out(); $('gOut').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+function parChart() {
+  pars = boards.map(parNs);
+  const ok = boards.length > 0 && pars.every(v => v != null);
+  $('gParBlk').hidden = !ok;
+  if (!ok) { pars = []; return; }
+  const tot = pars.reduce((a, v) => a + v, 0);
+  // swing: the spread of the running total, from its lowest to its highest point (start at 0 included)
+  let run = 0, lo = 0, hi = 0; pars.forEach(v => { run += v; lo = Math.min(lo, run); hi = Math.max(hi, run); });
+  $('gPcap').innerHTML = `Final NS <b class="${tot < 0 ? 'neg' : tot > 0 ? 'pos' : ''}">${sgn(tot)}</b> · Swing ${hi - lo}`;
+  if (!pro) { pro = new ResizeObserver(drawPar); pro.observe($('gFig')); }
+  drawPar();
+}
+function out() {
+  boards = BR.parse(G.pbn);
+  parChart();
+  $('gShow').disabled = !boards.length;
+  $('gShow').textContent = shown ? 'Hide boards' : 'Show boards';
+  $('gShow').setAttribute('aria-expanded', shown);
+  if (!boards.length || !shown) { $('gOut').innerHTML = ''; return; }
+  G.idx = Math.max(0, Math.min(boards.length - 1, G.idx));
+  const b = boards[G.idx];
+  $('gOut').innerHTML = `<div class="gnav"><button class="sq" id="gPrev" type="button" aria-label="Previous board"${G.idx ? '' : ' disabled'}>‹</button>
+    <div><b>Board ${BR.esc(b.Board)}</b><small>Dealer ${BR.esc(b.Dealer || '?')} · Vul ${BR.esc(b.Vulnerable || 'None')}</small></div>
+    <button class="sq" id="gNext" type="button" aria-label="Next board"${G.idx < boards.length - 1 ? '' : ' disabled'}>›</button></div>
+    <div id="gDia">${BR.diagram(b)}</div>`;
+  $('gPrev').onclick = () => { G.idx--; save(); out(); };
+  $('gNext').onclick = () => { G.idx++; save(); out(); };
+  let x0 = null; const d = $('gDia');
+  d.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  d.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 50) { const i = G.idx + (dx < 0 ? 1 : -1); if (i >= 0 && i < boards.length) { G.idx = i; save(); out(); } } });
+}
+// coming back from the PBN helper page: a paste anywhere in the Generator loads the boards
+document.addEventListener('paste', e => {
+  if (!document.getElementById('vGen').classList.contains('on') || e.target === $('gPaste')) return;
+  const t = e.clipboardData && e.clipboardData.getData('text');
+  if (t && /\[Deal\s+"/.test(t)) { e.preventDefault(); loadText(t); }
+});
+$('gShow').onclick = () => { shown = !shown; out(); };
+const msg = t => { const m = $('gMsg'); if (m) m.textContent = t; };
+$('gN').onclick = e => { const b = e.target.closest('button'); if (b) { G.n = +b.dataset.v; save(); controls(); } };
+$('gPaste').addEventListener('input', e => { if (/\[Deal\s+"/.test(e.target.value) && loadText(e.target.value)) e.target.value = ''; });
+$('gFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let txt = null;
+  try { txt = await f.text(); } catch (err) { try { txt = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsText(f); }); } catch (e2) {} }
+  if (txt == null) { $('gErr').textContent = 'This file could not be read here'; return; }
+  loadText(txt, f.name);
+});
+// Balanced boards: dealing.py ported to JavaScript (worker.js) with the DDS solver, in a worker so the page stays responsive
+let wk = null, job = null;
+const STAGE = { dds: 'Loading the double-dummy solver…', deal: 'Dealing and solving…' };
+function stop() { if (wk) wk.terminate(); wk = null; job = null; $('gGo').classList.remove('ink'); controls(); }
+function balanced() {
+  if (job) { stop(); msg('Stopped.'); return; }
+  try { wk = wk || new Worker(new URL('worker.js', location.href), { type: 'module' }); }
+  catch (e) { msg('Dealing cannot start here: ' + e.message); return; }
+  const n = G.n, t0 = Date.now();
+  job = { n }; $('gGo').classList.add('ink'); $('gGoT').textContent = 'Stop'; $('gErr').textContent = '';
+  msg(STAGE.dds);
+  wk.onerror = e => { msg(''); $('gErr').textContent = 'Dealing could not start: ' + (e.message || 'blocked by the browser'); stop(); };
+  wk.onmessage = ({ data: m }) => {
+    if (m.t === 'stage') msg(STAGE[m.s]);
+    else if (m.t === 'deal') msg(`Dealing and solving… ${m.k} deals analysed`);
+    else if (m.t === 'error') { $('gErr').textContent = 'Dealing failed: ' + m.s; msg(''); job = null; $('gGo').classList.remove('ink'); controls(); }
+    else if (m.t === 'done') {
+      job = null; $('gGo').classList.remove('ink'); controls();
+      const name = newName();
+      setSet(['% PBN 2.1', '% EXPORT', '% file: ' + name, '% balanced by double-dummy par: ' + n + ' boards, par sum NS ' + m.sum, '', m.pbn, ''].join('\r\n').replace(/\r?\n/g, '\r\n'), name);
+      save(); out();
+      msg(`${n} boards · Par NS ${sgn(m.sum)}`);
+    }
+  };
+  wk.postMessage({ n });
+}
+$('gGo').onclick = balanced;
+addEventListener('keydown', e => {
+  if (!document.getElementById('vGen').classList.contains('on') || !boards.length || e.target.closest('input')) return;
+  if (e.key === 'ArrowLeft' && G.idx > 0) { G.idx--; out(); } else if (e.key === 'ArrowRight' && G.idx < boards.length - 1) { G.idx++; out(); }
+});
+BR.genLoad = (txt, name) => loadText(txt, name);
+controls(); out();
+}
+</script>
+<script>const STANDALONE=false;</script>
+<script id="decksSrc">// the one deck format: the tracing sheet prints it, the scanner reads it
+const DECKS=[{"id":101,"name":"mds18-54-long","type":"normal","minCardCount":35,"description":"mds18-54 codes, widened for the long edge (88 mm)","codes":[174844,87637,153084,118732,81724,103830,118579,154124,105113,173555,152835,144229,91545,192601,183397,92777,105062,108197,157391,114748,169535,108122,81859,88410,146538,174595,88485,183450,103785,91494,78028,170288,135078,92822,169664,157232,154355,108885,127759,192678,158015,135001,158144,108970,181098,146581,77875,181141,87722,114883,170447,173324,68848,144282],"faces":["AH","2H","3H","4H","5H","6H","7H","8H","9H","TH","JH","QH","KH","AC","2C","3C","4C","5C","6C","7C","8C","9C","TC","JC","QC","KC","KD","QD","JD","TD","9D","8D","7D","6D","5D","4D","3D","2D","AD","KS","QS","JS","TS","9S","8S","7S","6S","5S","4S","3S","2S","AS","X1","X2"],"marks":[["L",2],["S",2.5],["L",4],["S",2.5],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["B",2.8],["S",2.5],["L",4],["S",2.5],["L",2],["S",2],["L",2]],"physicalCompressedStackHeight52CardsMM":15.07037037037037,"edgeMM":88.2}];</script>
+<script id="scannerSrc">// Port of the Nettle Magic "Seer" scanning pipeline (search, landmark trace, mark lines, decode, resolve, merge)
+// for still photos, black ink only. Pure functions over a luma image {w,h,d:Uint8Array}.
+const Scanner = (() => {
+  // Image sizes (longer side, px): work = search and reading, detail = close-up read from the original photo
+  const SIZES = { work: 2400, detail: 3600 };
+  const popcount = x => { let c = 0; while (x) { x &= x - 1; c++; } return c; };
+  // Readings that agree: the medoid by shared card-to-card links, and every reading sharing at least half its links with it
+  const jaccard = (a, b) => { let x = 0; for (const v of a) if (b.has(v)) x++; return x / (a.size + b.size - x || 1); };
+  function agreeing(sets, min = 0.5) {
+    let med = 0, bs = -1;
+    sets.forEach((a, i) => { const sc = sets.reduce((t, b, j) => t + (i === j ? 0 : jaccard(a, b)), 0); if (sc > bs) { bs = sc; med = i; } });
+    return sets.map((_, i) => i).filter(i => jaccard(sets[i], sets[med]) >= min);
+  }
+  const revBits = (x, n) => { let r = 0; for (let i = 0; i < n; i++) if (x >> i & 1) r |= 1 << (n - 1 - i); return r; };
+
+  function prepareFormat(f) {
+    if (f._ready) return f;
+    const n = f.faces.length, codes = f.codes.slice(0, n);
+    let total = 0, bits = 0;
+    const marks = f.marks.map(([t, w]) => { const m = { t, s: total, w, bit: t === 'B' ? bits++ : -1 }; total += w; return m; });
+    marks.forEach(m => { m.u0 = m.s / total; m.u1 = (m.s + m.w) / total; m.uc = (m.u0 + m.u1) / 2; m.uw = m.w / total; });
+    const rev = f.type === 'reversible';
+    const idxToCode = codes.slice(); if (rev) codes.forEach(c => idxToCode.push(revBits(c, bits)));
+    // Error-correction map: every possible value -> nearest card index (ties = unreadable), like HammingDistance.calcErrorCorrectedMaps
+    const full = 1 << bits, ec = new Int16Array(full).fill(-1), dist = new Int8Array(full).fill(127);
+    for (let i = 0; i < idxToCode.length; i++) {
+      const c = idxToCode[i];
+      for (let v = 0; v < full; v++) {
+        const d = popcount(v ^ c);
+        if (d < dist[v]) { dist[v] = d; ec[v] = i; } else if (d === dist[v] && ec[v] !== i) ec[v] = -2;
+      }
+    }
+    for (let v = 0; v < full; v++) if (ec[v] === -2) ec[v] = -1;
+    const lm = marks.filter(m => m.t === 'L'), bm = marks.filter(m => m.t === 'B');
+    const firstBit = bm[0], lastBit = bm[bm.length - 1];
+    const innerA = lm.filter(m => m.u1 <= firstBit.u0).pop(), innerB = lm.find(m => m.u0 >= lastBit.u1);
+    const refSpaces = marks.filter((m, i) => m.t === 'S' && (marks[i - 1] === innerA || marks[i + 1] === innerB || marks[i - 1]?.t === 'L' && marks[i + 1]?.t === 'B' || marks[i + 1]?.t === 'L' && marks[i - 1]?.t === 'B'));
+    const real = []; for (let i = 0; i < n; i++) if (f.faces[i][0] !== 'X') real.push(i); // card indices without jokers
+    Object.assign(f, { _ready: true, n, real, bits, marks, lm, bm, innerA, innerB, refSpaces, ec, dist, idxToCode, rev, totalMM: total,
+      palLayout: marks.every((m, i) => { const o = marks[marks.length - 1 - i]; return o.t === m.t && Math.abs(o.w - m.w) < 1e-6; }) });
+    return f;
+  }
+
+  function sample(img, x, y) {
+    const { w, h, d } = img;
+    if (x < 0 || y < 0 || x > w - 2 || y > h - 2) return 255;
+    const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, i = yi * w + xi;
+    return (d[i] * (1 - fx) + d[i + 1] * fx) * (1 - fy) + (d[i + w] * (1 - fx) + d[i + w + 1] * fx) * fy;
+  }
+
+  // Sliding min/max (monotonic deque)
+  function slide(a, r, isMin) {
+    const n = a.length, out = new Float32Array(n), q = new Int32Array(n); let h = 0, t = 0;
+    for (let i = 0; i < n + r; i++) {
+      if (i < n) { while (t > h && (isMin ? a[q[t - 1]] >= a[i] : a[q[t - 1]] <= a[i])) t--; q[t++] = i; }
+      const c = i - r; if (c < 0) continue;
+      while (q[h] < c - r) h++;
+      out[c] = a[q[h]];
+    }
+    return out;
+  }
+
+  // Try to recognise the landmark pattern on one search line profile
+  function matchLine(prof, f, minPx, opts = {}) {
+    const n = prof.length, r = 60;
+    const mn = slide(prof, r, true), mx = slide(prof, r, false);
+    const dark = new Uint8Array(n), pre = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) { dark[i] = mx[i] - mn[i] > 35 && prof[i] < (mx[i] + mn[i]) / 2 ? 1 : 0; pre[i + 1] = pre[i] + dark[i]; }
+    const runs = [];
+    for (let i = 0; i < n;) { if (!dark[i]) { i++; continue; } let j = i; while (j < n && dark[j]) j++; runs.push([i, j]); i = j; }
+    if (runs.length < f.lm.length || runs.length > 400) return null;
+    const frac = (a, b) => { a = Math.max(0, Math.round(a)); b = Math.min(n, Math.round(b)); return b > a ? (pre[b] - pre[a]) / (b - a) : 0; };
+    const L0 = f.lm[0], L1 = f.lm[f.lm.length - 1];
+    let best = null;
+    for (const flip of f.palLayout ? [false] : [false, true]) {
+      const first = flip ? L1 : L0, last = flip ? L0 : L1;
+      for (let i = 0; i < runs.length; i++) {
+        const [s0, e0] = runs[i], w0 = e0 - s0;
+        const Wmin = w0 / (first.uw * 1.45) - 5, Wmax = w0 / (first.uw * 0.55) + 5;
+        for (let j = i + f.lm.length - 1; j < runs.length; j++) {
+          const [s1, e1] = runs[j], span = e1 - s0;
+          if (span > Wmax) break;
+          if (span < minPx || span < Wmin) continue;
+          const W = span; // px per full code width (landmarks span 0..1)
+          if (Math.abs((e0 - s0) - first.uw * W) > Math.max(3, first.uw * W * 0.45)) continue;
+          if (Math.abs((e1 - s1) - last.uw * W) > Math.max(3, last.uw * W * 0.45)) continue;
+          const pos = u => flip ? e1 - u * W : s0 + u * W;
+          let score = 0, cnt = 0, ok = true, weak = 0;
+          for (const m of f.marks) {
+            if (m.t === 'B') continue;
+            const a = pos(m.u0 + m.uw * 0.2), b = pos(m.u1 - m.uw * 0.2);
+            const fr = frac(Math.min(a, b), Math.max(a, b)), v = m.t === 'L' ? fr : 1 - fr;
+            // hand-drawn marks: one landmark may be thinner or wavier than drawn on the sheet
+            if (v < 0.7 && !(opts.loose && m.t === 'L' && v >= 0.45 && !weak++)) { ok = false; break; }
+            score += v; cnt++;
+          }
+          if (!ok) continue;
+          // the outside of the code must not continue as dark ink
+          score /= cnt;
+          if (!best || score > best.score) best = { score, s: s0, W, flip, pos };
+        }
+      }
+    }
+    return best && best.score > 0.85 ? best : null;
+  }
+
+  // Follow one landmark from the search line outwards, re-centering on the darkest window each step
+  function trace(img, c, d, nrm, wPx, thr, contrast, maxLen, padF = 0.05, sides = null) {
+    const half = Math.round(wPx / 2 + Math.max(4, wPx * 0.6)), win = Math.max(2, Math.round(wPx * 0.6));
+    const res = { 1: [], [-1]: [] };
+    for (const dir of [1, -1]) {
+      let off = 0, miss = 0;
+      for (let t = dir; Math.abs(t) < maxLen; t += dir) {
+        const bx = c.x + nrm.x * t, by = c.y + nrm.y * t, seg = [];
+        for (let k = -half; k <= half; k++) seg.push(sample(img, bx + d.x * (off + k), by + d.y * (off + k)));
+        let sum = 0; for (let k = 0; k < win; k++) sum += seg[k];
+        let bestS = sum, bestK = 0;
+        for (let k = win; k < seg.length; k++) { sum += seg[k] - seg[k - win]; if (sum < bestS) { bestS = sum; bestK = k - win + 1; } }
+        const mean = bestS / win; let edge = 0; for (const v of seg) if (v > edge) edge = v;
+        let good = mean < thr && edge - mean > contrast * 0.4;
+        // still on the deck: beside the landmark lies the white card edge (a dark background beside a deck ends the trace)
+        if (good && sides) { const o = off + bestK + win / 2 - 0.5 - half; let lt = 0; for (const so of sides) lt = Math.max(lt, sample(img, bx + d.x * (o + so), by + d.y * (o + so))); good = lt > thr; }
+        if (!good) { if (++miss > 6) break; /* tolerate small gaps between groups of cards */ res[dir].push(null); continue; }
+        miss = 0;
+        const shift = bestK + win / 2 - 0.5 - half;
+        off += Math.max(-1.5, Math.min(1.5, shift));
+        res[dir].push(off);
+      }
+      while (res[dir].length && res[dir][res[dir].length - 1] === null) res[dir].pop();
+    }
+    // offsets indexed by t from -up..+down
+    // pad both ends a little: the outermost card's mark is often fainter; the decoder skips rows that hold no card
+    const n0 = res[-1].length + res[1].length + 1, pad = Math.round(n0 * padF);
+    for (const dir of [1, -1]) { const a = res[dir], last = a.length ? a[a.length - 1] : 0; for (let k = 0; k < pad; k++) a.push(last); }
+    const up = res[-1].reverse(), down = res[1], arr = [...up, 0, ...down];
+    for (let i = 0; i < arr.length; i++) if (arr[i] === null) arr[i] = arr[i - 1] ?? 0;
+    return { t0: -up.length, offs: arr };
+  }
+
+  const smooth = (a, r) => a.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(a.length - 1, i + r); k++) { s += a[k]; c++; } return s / c; });
+
+  // ---------- Full-deck reading: the deck always holds all 52 cards, each exactly once ----------
+  // Hungarian method (min cost, square matrix a[n][n]) -> column for each row
+  function hungarian(a) {
+    const n = a.length, INF = 1e18, u = new Float64Array(n + 1), v = new Float64Array(n + 1), p = new Int32Array(n + 1), way = new Int32Array(n + 1);
+    for (let i = 1; i <= n; i++) {
+      p[0] = i; let j0 = 0; const minv = new Float64Array(n + 1).fill(INF), used = new Uint8Array(n + 1);
+      do {
+        used[j0] = 1; const i0 = p[j0]; let delta = INF, j1 = 0;
+        for (let j = 1; j <= n; j++) if (!used[j]) {
+          const cur = a[i0 - 1][j - 1] - u[i0] - v[j];
+          if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+          if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+        }
+        for (let j = 0; j <= n; j++) if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta;
+        j0 = j1;
+      } while (p[j0] !== 0);
+      do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+    }
+    const col = new Int32Array(n); for (let j = 1; j <= n; j++) if (p[j]) col[p[j] - 1] = j - 1;
+    return col;
+  }
+  // Split the rows into exactly 52 card bands of near-even thickness (rows outside the deck at both ends are skipped),
+  // then give every band its card so that each card is used exactly once and the total fit is best.
+  // P: prefix sums of per-row fit (-1..1) for each code, R rows, K codes. Returns null when the rows do not look like a full deck.
+  function full52(Ps, R, K, f) {
+    if (!Array.isArray(Ps)) Ps = [Ps];
+    const real = f.real, N = real.length; if (N < 20 || R < N * 2) return null;
+    const band = (s, e, i) => { let b = -1e9; for (const P of Ps) { const v = P[e * K + i] - P[s * K + i]; if (v > b) b = v; } return b; };
+    // best fit of rows s..e over all cards (and shifts), cached: the thickness tries below ask for the same bands again
+    const maxL = Math.ceil(R / N * 1.4) + 1, fitC = new Float32Array((R + 1) * (maxL + 1)).fill(NaN);
+    const segFit = (s, e) => {
+      const key = s * (maxL + 1) + (e - s); if (e - s <= maxL && !Number.isNaN(fitC[key])) return fitC[key];
+      let b = -1e9; for (const P of Ps) for (const i of real) { const v = P[e * K + i] - P[s * K + i]; if (v > b) b = v; }
+      if (e - s <= maxL) fitC[key] = b; return b;
+    };
+    let best = null;
+    for (let frac = 0.62; frac <= 1.0001; frac += 0.02) {
+      const L = frac * R / N; if (L < 2) continue;
+      const Lmin = Math.max(1, Math.floor(L * 0.7)), Lmax = Math.ceil(L * 1.35), maxLead = R - Math.floor(N * Lmin);
+      if (maxLead < 0) continue;
+      // fit table for this length range
+      const nl = Lmax - Lmin + 1, F = new Float32Array((R + 1) * nl).fill(-1e9);
+      for (let s = 0; s < R; s++) for (let l = Lmin; l <= Lmax && s + l <= R; l++) F[s * nl + l - Lmin] = segFit(s, s + l) - 0.25 * Math.abs(l - L) / L * l;
+      let prev = new Float32Array(R + 1).fill(-1e9), from = [];
+      for (let r = 0; r <= maxLead; r++) prev[r] = 0; // leading rows outside the deck
+      for (let k = 1; k <= N; k++) {
+        const cur = new Float32Array(R + 1).fill(-1e9), fr = new Int32Array(R + 1).fill(-1);
+        for (let e = Lmin * k; e <= R; e++) for (let l = Lmin; l <= Lmax && l <= e; l++) {
+          const s = e - l; if (prev[s] < -1e8) continue;
+          const v = prev[s] + F[s * nl + l - Lmin]; if (v > cur[e]) { cur[e] = v; fr[e] = s; }
+        }
+        from.push(fr); prev = cur;
+      }
+      let e = -1, bv = -1e9; for (let r = 0; r <= R; r++) if (prev[r] > bv) { bv = prev[r]; e = r; }
+      if (e < 0) continue;
+      const bounds = [e]; for (let k = N - 1; k >= 0; k--) { e = from[k][e]; bounds.unshift(e); }
+      const covered = bounds[N] - bounds[0], score = bv / covered;
+      if (!best || score > best.score) best = { score, bounds, L };
+    }
+    if (!best) return null;
+    const b = best.bounds, S = [];
+    for (let k = 0; k < N; k++) { const len = b[k + 1] - b[k]; S.push(real.map(i => band(b[k], b[k + 1], i) / len)); }
+    const col = hungarian(S.map(r => r.map(v => -v)));
+    const cards = [];
+    let sum = 0, forced = 0;
+    for (let k = 0; k < N; k++) {
+      const j = col[k], q = S[k][j]; let alt = -1e9, top = 0;
+      S[k].forEach((v, jj) => { if (jj !== j && v > alt) alt = v; if (v > S[k][top]) top = jj; });
+      if (top !== j) forced++;
+      sum += q; cards.push({ i: real[j], q, margin: q - alt, wt: b[k + 1] - b[k], r: (b[k] + b[k + 1]) / 2 });
+    }
+    // weak bands: how much better each card fits its own band than any other weakly read card would (a swap among them)
+    const weak = []; for (let k = 0; k < N; k++) if (S[k][col[k]] < 0.4) weak.push(col[k]);
+    for (let k = 0; k < N; k++) { let a = -1e9; for (const j of weak) if (j !== col[k] && S[k][j] > a) a = S[k][j]; cards[k].wm = a < -1e8 ? 1 : cards[k].q - a; }
+    return { cards, meanQ: sum / N, forced, fit: best.score, L: best.L };
+  }
+  // Thorough reading of one photo for a full deck: one wide search, the candidate lines ranked three ways
+  // (first found from the centre, longest, most parallel neighbours), each decoded as exactly 52 cards;
+  // then the same again on a sharper crop around the lines that read well. Returns all usable readings.
+  function deep(full, f, opts = {}) {
+    prepareFormat(f);
+    const t0 = performance.now(), budget = opts.budget || 9000, reads = [], boxes = [];
+    // hi: the same area in more detail; lines are searched on im (fast), but read on hi (every pixel the photo has)
+    const analyze = (im, n, hi) => {
+      const k = hi ? hi.s / im.s : 1, rd = hi || im, up = t => k === 1 ? t : { ...t, p: { x: t.p.x * k, y: t.p.y * k }, W: t.W * k };
+      const { hits } = search(im, f, { maxHits: 24, pool: 16, loose: true, all: true, deadline: t0 + budget * 0.6 });
+      const pickN = (arr) => arr.slice(0, n);
+      const cand = [...new Set([...pickN(hits), ...pickN(hits.slice().sort((a, b) => b.W - a.W)), ...pickN(hits.slice().sort((a, b) => b.sup * b.W - a.sup * a.W))])];
+      const ok = [];
+      for (const h of cand) {
+        if (performance.now() - t0 > budget || ok.length >= 16) break;
+        // the deck outline follows the landmarks as before; only when that reading fails, again with the white card edge
+        // beside the landmarks required (stops at a dark background below or above the deck, e.g. a hand or dark cloth)
+        let best = null;
+        for (const noSides of [true, false]) {
+          if (best) break;
+          const d = decodeHit(rd, f, up(h), { minCards: 5, full52: true, shift: opts.shift ?? 1, shiftPen: opts.shiftPen, noSides });
+          const r = d.deck52; if (!r) continue;
+          const weak = r.cards.filter(c => c.q < 0.3).length;
+          if (r.meanQ >= 0.5 && weak <= 12) best = { r, d };
+        }
+        if (best) { const { r, d } = best; reads.push({ cards: r.cards.map(c => ({ i: c.i, q: c.q, wm: c.wm })), meanQ: r.meanQ, sharp: d.sharp || 0 }); ok.push(h); }
+      }
+      return { hits, ok };
+    };
+    const base = crop(full, { x: 0, y: 0, w: full.w, h: full.h }, SIZES.work), a = analyze(base, 12);
+    const use = a.ok.length ? a.ok : a.hits.slice(0, 12);
+    const enough = reads.length >= 6 && (decide(reads, f) || {}).complete; // already clear: no close-up needed
+    if (use.length && !enough) {
+      const box = roi(use.map(t => ({ p: { x: t.p.x / base.s, y: t.p.y / base.s }, d: t.d, W: t.W / base.s })), full.w, full.h, true);
+      boxes.push(box);
+      const z = crop(full, box, SIZES.work), zHi = crop(full, box, opts.maxSide || SIZES.detail);
+      if (zHi.s > base.s * 1.15 && performance.now() - t0 < budget * 0.7) analyze(z, 10, zHi.s > z.s * 1.1 ? zHi : null);
+    }
+    return { reads, box: boxes[0] || null, ms: performance.now() - t0 };
+  }
+  // Decision over readings of the full deck (from one or several photos). Each reading keeps only its clearly read cards
+  // (cards forced into a band without evidence are dropped there); the order follows the card-to-card links most readings show.
+  // A position is sure when, among the readings that read both cards clearly, at least 3 and 75 % show that link, on both sides.
+  // Cards read clearly only now and then are put where the full readings place them (each card is in the deck exactly once).
+  function decide(reads, f) {
+    prepareFormat(f);
+    const CLEAR = 0.4, real = f.real, full = real.length;
+    let seqs = reads.map(r => r.cards.filter(c => c.q >= CLEAR).map(c => c.i)).filter(q => q.length >= 10);
+    if (seqs.length < 2) return null;
+    const links = q => new Set(q.slice(1).map((c, k) => q[k] + '>' + c));
+    const ki = agreeing(seqs.map(links));
+    seqs = ki.map(i => seqs[i]); const keepR = ki.map(i => reads[i]);
+    if (seqs.length < 2) return null;
+    const sets = seqs.map(q => new Set(q));
+    const o = merge(seqs.map(q => q.map(i => ({ i })))).order;
+    // cards nobody read clearly: where the forced readings put them (after their most common predecessor)
+    const missing = real.filter(i => !o.includes(i)), guessed = new Set();
+    // first those some readings saw clearly (after their clear predecessor), then the rest
+    const clearPrev = c => { const cnt = new Map(); seqs.forEach(q => { const k = q.indexOf(c); if (k < 0) return; const pv = k ? q[k - 1] : 'H'; cnt.set(pv, (cnt.get(pv) || 0) + 1); }); return cnt; };
+    const forcedPrev = c => { const cnt = new Map(); keepR.forEach(r => { const k = r.cards.findIndex(x => x.i === c); if (k < 0) return; const pv = k ? r.cards[k - 1].i : 'H'; cnt.set(pv, (cnt.get(pv) || 0) + 1); }); return cnt; };
+    const place = (c, cnt) => { let bp = null, bc = 0; for (const [pv, n] of cnt) if ((pv === 'H' || o.includes(pv)) && n > bc) { bc = n; bp = pv; } if (bp === null) return false; o.splice(bp === 'H' ? 0 : o.indexOf(bp) + 1, 0, c); return true; };
+    // a card read clearly only now and then goes where the full readings put it, not where those few clear readings do
+    // (the clear readings count when at least 3 of them, and 60 % of them, agree on the predecessor)
+    const clearWeak = c => { const cnt = clearPrev(c); let top = 0, tot = 0; for (const v of cnt.values()) { tot += v; if (v > top) top = v; } return !(top >= 3 && top >= 0.6 * tot); };
+    for (let round = 0, left = missing.slice(); round < 4 && left.length; round++) left = left.filter(c => { const fr = clearWeak(c); if (!place(c, fr ? forcedPrev(c) : clearPrev(c))) return true; if (fr) guessed.add(c); return false; });
+    for (const c of real.filter(i => !o.includes(i))) { if (!place(c, forcedPrev(c))) o.push(c); guessed.add(c); }
+    // support counts only true neighbours of the full reading (a card skipped there as unclear breaks the link)
+    const fl = keepR.map(r => links(r.cards.map(c => c.i))), fe = keepR.map(r => [r.cards[0].i, r.cards[r.cards.length - 1].i]);
+    const linkSup = (a, b) => { let n = 0, s = 0; seqs.forEach((q, j) => { if (sets[j].has(a) && sets[j].has(b)) { n++; if (fl[j].has(a + '>' + b)) s++; } }); return { s, n }; };
+    const endSup = (c, first) => { let n = 0, s = 0; seqs.forEach((q, j) => { if (sets[j].has(c)) { n++; if (fe[j][first ? 0 : 1] === c) s++; } }); return { s, n }; };
+    const ok = x => x.s >= 3 && x.s >= 0.75 * x.n;
+    // by exclusion: a card the readings could not read clearly is still sure when nearly all full readings put it between
+    // the same two neighbours and it fits its band clearly better than any other weakly read card (no swap among them)
+    const nR = keepR.length, okF = x => x.s >= 4 && x.s >= 0.8 * nR;
+    const fullSup = (a, b) => ({ s: fl.reduce((t, l) => t + (l.has(a + '>' + b) ? 1 : 0), 0) });
+    const fullEnd = (c, first) => ({ s: fe.reduce((t, e) => t + (e[first ? 0 : 1] === c ? 1 : 0), 0) });
+    const wmOk = c => { const v = []; keepR.forEach(r => { const x = r.cards.find(y => y.i === c); if (x && x.wm !== undefined) v.push(x.wm); }); if (v.length < 4) return false; v.sort((a, b) => a - b); return v[Math.floor(v.length * 0.25)] >= 0.1 && medQ(c) >= 0.2; };
+    const medQ = c => { const v = []; keepR.forEach(r => { const x = r.cards.find(y => y.i === c); if (x) v.push(x.q); }); v.sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : -1; };
+    // only a single uncertain card between two clearly read ones: a run of uncertain cards stays open
+    const lnk = (a, b) => ok(linkSup(a, b)) || (nR >= 6 && guessed.has(a) !== guessed.has(b) && okF(fullSup(a, b)) && wmOk(guessed.has(a) ? a : b));
+    const end = (c, first) => ok(endSup(c, first)) || (nR >= 6 && guessed.has(c) && okF(fullEnd(c, first)) && wmOk(c));
+    const sure0 = o.map((c, k) => !guessed.has(c) && ok(k ? linkSup(o[k - 1], c) : endSup(c, true)) && ok(k < o.length - 1 ? linkSup(c, o[k + 1]) : endSup(c, false)));
+    // exclusion only when the rest of the deck is already read cleanly: with a messy reading the 52 bands themselves are in doubt
+    const tidy = guessed.size <= 3 && sure0.filter(Boolean).length >= full - 8;
+    const sure = !tidy ? sure0 : o.map((c, k) => (!guessed.has(c) || wmOk(c)) && (k ? lnk(o[k - 1], c) : end(c, true)) && (k < o.length - 1 ? lnk(c, o[k + 1]) : end(c, false)));
+    const nSure = sure.filter(Boolean).length;
+    return { order: o, sure, nSure, conf: nSure / full * 100, n: seqs.length, complete: o.length === full && nSure === full };
+  }
+  // Decode one located code into an ordered list of card indices (Decode + Resolve stages)
+  function decodeHit(img, f, hit, opts = {}) {
+    const { p, d } = hit, W = hit.W;
+    // stack direction: perpendicular to code axis; for directional codes the layout fixes "down" (card 0 at top)
+    let nrm = { x: -d.y, y: d.x };
+    if (f.palLayout && nrm.y < 0) nrm = { x: -nrm.x, y: -nrm.y };
+    const at = u => ({ x: p.x + d.x * u * W, y: p.y + d.y * u * W });
+    const A = f.innerA, B = f.innerB;
+    const lmDark = [A, B].map(m => sample(img, at(m.uc).x, at(m.uc).y));
+    const sp = f.refSpaces.map(m => sample(img, at(m.uc).x, at(m.uc).y));
+    const darkL = (lmDark[0] + lmDark[1]) / 2, lightL = sp.reduce((a, b) => a + b, 0) / sp.length;
+    const contrast = lightL - darkL; if (contrast < 25) return { fail: 'low contrast' };
+    const thr = darkL + contrast * 0.5, maxLen = W * 0.6; // a full deck is about 0.17 code widths high: longer traces are not a deck
+    // the spaces on both sides of each inner landmark (their centres, in px from the landmark centre)
+    const sideOf = m => { const i = f.marks.indexOf(m), o = []; for (const j of [i - 1, i + 1]) if (f.marks[j] && f.marks[j].t === 'S') o.push((f.marks[j].uc - m.uc) * W); return o.length ? o : null; };
+    const ta = trace(img, at(A.uc), d, nrm, A.uw * W, thr, contrast, maxLen, opts.full52 ? 0.12 : 0.05, opts.full52 && !opts.noSides ? sideOf(A) : null);
+    const tb = trace(img, at(B.uc), d, nrm, B.uw * W, thr, contrast, maxLen, opts.full52 ? 0.12 : 0.05, opts.full52 && !opts.noSides ? sideOf(B) : null);
+    // when one landmark trace stops early (gaps in hand-drawn marks), extend it over the other's stretch;
+    // such readings must then decode more cleanly to count
+    let extended = false;
+    { const la = ta.offs.length, lb = tb.offs.length;
+      if (Math.abs(la - lb) > (la + lb) / 2 * 0.35) {
+        if (Math.abs(la - lb) > Math.max(la, lb) * 0.6) return { fail: 'deck outline unclear', H: (la + lb) / 2 };
+        const top = Math.min(ta.t0, tb.t0), bot = Math.max(ta.t0 + la, tb.t0 + lb);
+        for (const tr of [ta, tb]) { const o = tr.offs; tr.offs = [...Array(tr.t0 - top).fill(o[0]), ...o, ...Array(bot - tr.t0 - o.length).fill(o[o.length - 1])]; tr.t0 = top; }
+        extended = true;
+      } }
+    const lenA = ta.offs.length, lenB = tb.offs.length, H = (lenA + lenB) / 2;
+    if (Math.min(lenA, lenB) < Math.min(f.minCardCount * 2, opts.minPx || 24)) return { fail: 'deck too small', H };
+    // contour points of each traced landmark; mark lines are resampled between the deck extents of both landmarks
+    const pA = at(A.uc), pB = at(B.uc);
+    const contour = (tr, p0) => smooth(tr.offs, 4).map((o, k) => ({ x: p0.x + nrm.x * (tr.t0 + k) + d.x * o, y: p0.y + nrm.y * (tr.t0 + k) + d.y * o }));
+    const cA = contour(ta, pA), cB = contour(tb, pB);
+    const lerpC = (c, s) => { const x = s * (c.length - 1), i = Math.min(c.length - 2, Math.floor(x)), fr = x - i; return { x: c[i].x + (c[i + 1].x - c[i].x) * fr, y: c[i].y + (c[i + 1].y - c[i].y) * fr }; };
+    const R = Math.max(Math.round(Math.max(lenA, lenB) * 1.5), f.n * 5);
+    const cols = f.bm.map(m => (m.uc - A.uc) / (B.uc - A.uc));
+    const spF = f.refSpaces.map(m => (m.uc - A.uc) / (B.uc - A.uc)), bw = f.bm[0].uw * W;
+    const rows = [], thrRow = [], path = { a: [], b: [] }, XS = [-0.33, -0.22, -0.11, 0, 0.11, 0.22, 0.33];
+    // cards lie slightly shifted against each other (deck not flush, hand-drawn marks): each band may also be read
+    // shifted sideways by up to 2/3 of a mark, the code then decides which shift fits (fine profile, 19 points per mark)
+    const SHN = opts.shift ? 3 : 0, GP = 3 + 2 * SHN, rowsS = Array.from({ length: 2 * SHN + 1 }, () => []);
+    for (let r = 0; r < R; r++) {
+      const sN = (r + 0.5) / R, a = lerpC(cA, sN), b = lerpC(cB, sN);
+      if (r % 2 === 0) { path.a.push(a); path.b.push(b); }
+      const ux = (b.x - a.x), uy = (b.y - a.y), ul = Math.hypot(ux, uy) || 1;
+      const pt = fr => ({ x: a.x + ux * fr, y: a.y + uy * fr });
+      const lum = fr => { const q = pt(fr); let s = 0; for (const k of XS) s += sample(img, q.x + ux / ul * k * bw, q.y + uy / ul * k * bw); return s / XS.length; };
+      const dk = (sample(img, a.x, a.y) + sample(img, b.x, b.y)) / 2;
+      const lt = spF.reduce((s, fr) => s + lum(fr), 0) / spF.length;
+      thrRow.push((dk + lt) / 2);
+      if (!SHN) { rows.push(cols.map(lum)); continue; }
+      const prof = cols.map(fr => { const q = pt(fr), o = []; for (let g = -GP; g <= GP; g++) o.push(sample(img, q.x + ux / ul * g * 0.11 * bw, q.y + uy / ul * g * 0.11 * bw)); return o; });
+      for (let m = -SHN; m <= SHN; m++) rowsS[m + SHN].push(prof.map(o => { let t = 0; for (let g = -3; g <= 3; g++) t += o[GP + 2 * m + g]; return t / 7; }));
+      rows.push(rowsS[SHN][r]);
+    }
+    const th = smooth(thrRow, 3);
+    // Sharpness check (4x1 kernel +1 +1 -1 -1 along each mark line)
+    let sharp = 0;
+    for (let c = 0; c < cols.length; c++) { let m = 0; for (let r = 0; r + 3 < R; r++) m = Math.max(m, Math.abs(rows[r][c] + rows[r + 1][c] - rows[r + 2][c] - rows[r + 3][c])); sharp += m / (2 * contrast); }
+    sharp /= cols.length;
+    // Bit words -> error corrected card indices
+    let corrected = 0;
+    const idx = rows.map((v, r) => {
+      let w = 0; for (let c = 0; c < cols.length; c++) if (v[c] < th[r]) w |= 1 << f.bm[c].bit;
+      const i = f.ec[w]; if (i >= 0 && f.dist[w] > 0) corrected++;
+      return i;
+    });
+    // clusters (greedy, per row) -> only used to estimate the card thickness in rows
+    const cl = [];
+    for (let r = 0; r < idx.length; r++) {
+      const i = idx[r]; if (i < 0) continue;
+      const last = cl[cl.length - 1];
+      if (last && last.i === i && r - last.end <= 2) { last.wt++; last.end = r; } else cl.push({ i, wt: 1, start: r, end: r });
+    }
+    const ws = cl.filter(c => c.wt >= 2).map(c => c.wt).sort((x, y) => x - y);
+    let L = ws.length ? ws[Math.floor(ws.length * 0.6)] : R / f.n;
+    L = Math.max(2, Math.min(L, R / Math.max(2, opts.minCards || 2)));
+    // Soft segmentation (dynamic programming): split the rows into card bands of plausible thickness and give each band
+    // the code that matches its soft bit values best. Robust against blurred card borders and hand-drawn, uneven marks.
+    const NC = cols.length, codes = f.idxToCode, K = codes.length;
+    // per-column threshold: hand-drawn marks differ in darkness from column to column
+    const colT = cols.map((_, k) => { const v = rows.map(rw => rw[k]).sort((a, b) => a - b), lo = v[Math.floor(v.length * 0.1)], hi = v[Math.floor(v.length * 0.9)], tm = th.reduce((a, b) => a + b, 0) / th.length; return hi - lo > contrast * 0.4 ? (lo + hi) / 2 : tm; });
+    const softRow = (rw, r) => rw.map((v, k) => Math.max(-1, Math.min(1, (0.5 * th[r] + 0.5 * colT[k] - v) / (contrast * 0.35))));
+    const prefix = (rs, pen) => {
+      const P = new Float32Array((R + 1) * K);
+      for (let r = 0; r < R; r++) {
+        const sv = softRow(rs[r], r);
+        for (let i = 0; i < K; i++) {
+          let sc = 0; const c = codes[i];
+          for (let k = 0; k < NC; k++) sc += (c >> f.bm[k].bit & 1) ? sv[k] : -sv[k];
+          P[(r + 1) * K + i] = P[r * K + i] + sc / NC - pen;
+        }
+      }
+      return P;
+    };
+    const P = prefix(rows, 0);
+    const Ps = SHN ? rowsS.map((rs, j) => j === SHN ? P : prefix(rs, (opts.shiftPen ?? 0.02) * Math.abs(j - SHN))) : [P];
+    const deck52 = opts.full52 && !f.rev ? full52(Ps, R, K, f) : null;
+    const dp = L => {
+      const Lmin = Math.max(1, Math.floor(L * 0.6)), Lmax = Math.ceil(L * 1.5), lam = 0.35, segPen = 0.8;
+      const best = new Float32Array(R + 1).fill(-1e9), from = new Int32Array(R + 1), code = new Int32Array(R + 1).fill(-1);
+      best[0] = 0;
+      for (let r = 1; r <= R; r++) {
+        best[r] = best[r - 1] - 0.15; from[r] = r - 1; code[r] = -1; // skip a row (unreadable)
+        for (let len = Lmin; len <= Lmax && len <= r; len++) {
+          const s0 = r - len, base = best[s0] - lam * Math.abs(len - L) * 0.5 - segPen;
+          if (base < -1e8) continue;
+          for (let i = 0; i < K; i++) {
+            const v = base + P[r * K + i] - P[s0 * K + i];
+            if (v > best[r]) { best[r] = v; from[r] = s0; code[r] = i; }
+          }
+        }
+      }
+      const segs = [];
+      for (let r = R; r > 0; r = from[r]) if (code[r] >= 0) {
+        const s0 = from[r], i = code[r], q = (P[r * K + i] - P[s0 * K + i]) / (r - s0);
+        segs.push({ i, wt: r - s0, r: (s0 + r) / 2, q });
+      }
+      return { segs, score: best[R], L };
+    };
+    // card thickness unknown (partial decks, zoom): try plausible thicknesses, keep the best explanation
+    // coarse search over thicknesses, then refine around the best one
+    // a card is about 0.29 mm thick: at most 4x that (in rows) is still plausible; thicker tries only cost time
+    const cardRows = (f.physicalCompressedStackHeight52CardsMM || 15) / 52 / f.totalMM * W * R / H;
+    const Llo = Math.max(2, R / (f.n + 2)), Lhi = Math.max(Llo * 1.2, Math.min(R / Math.max(2, opts.minCards || 2), cardRows * 4));
+    let bestRun = null;
+    const tryL = Lc => { const run = dp(Math.round(Lc * 10) / 10); if (!bestRun || run.score > bestRun.score) bestRun = run; };
+    for (let Lc = Llo; Lc <= Lhi; Lc *= 1.12) tryL(Lc);
+    const Lb = bestRun.L; for (let Lc = Lb * 0.9; Lc <= Lb * 1.1; Lc *= 1.025) if (Math.abs(Lc - Lb) > 0.05) tryL(Lc);
+    let segs = bestRun.segs;
+    segs.reverse();
+    segs = segs.filter(c => c.q > 0.3);
+    // merge neighbours with the same card, then Genocide rule: a card appears only once (keep the strongest band)
+    const m = []; segs.forEach(c => { const l = m[m.length - 1]; if (l && l.i === c.i) { l.q = (l.q * l.wt + c.q * c.wt) / (l.wt + c.wt); l.wt += c.wt; } else m.push({ ...c }); });
+    const strongest = new Map(); m.forEach(c => { const o = strongest.get(c.i); if (!o || c.q * c.wt > o.q * o.wt) strongest.set(c.i, c); });
+    const out = m.filter(c => strongest.get(c.i) === c);
+    const meanQ = out.reduce((a, c) => a + c.q, 0) / (out.length || 1);
+    if (meanQ < (extended ? 0.6 : 0.5)) return { fail: 'code unreadable', H, meanQ, n: out.length, path, deck52, sharp };
+    return { cards: out, meanQ, L: bestRun.L, H, sharp, corrected, contrast, path, nrm, rows: idx.length, deck52 };
+  }
+
+  // Search grid over the whole image (center-out), collecting several independent hits
+  function search(img, f, opts = {}) {
+    prepareFormat(f);
+    const { w, h } = img, diag = Math.hypot(w, h), cx = w / 2, cy = h / 2;
+    const minPx = opts.minPx || Math.max(60, Math.min(w, h) * 0.08);
+    const hits = [], maxHits = opts.maxHits || 24, pool = opts.pool || 1;
+    // Lines across the stack (through the bit dashes of neighbouring cards) can mimic the landmark pattern, but they are
+    // only as long as the stack is high. The real code runs along the whole card edge: collect more candidates, keep the longest.
+    // The real code is hit by many parallel lines (one per card row) of the same length: rank by support times length.
+    const pick = (hs, lines) => {
+      if (pool > 1 || opts.all) {
+        const da = (a, b) => { const x = Math.abs(a - b) % 180; return Math.min(x, 180 - x); };
+        hs.forEach(h => { h.sup = hs.filter(o => da(o.a, h.a) <= 4 && Math.abs(o.W - h.W) <= 0.06 * h.W).length; });
+        if (!opts.all) hs = hs.slice().sort(opts.loose ? (a, b) => b.sup * b.W - a.sup * a.W : (a, b) => b.W - a.W).slice(0, maxHits);
+      }
+      return { hits: hs, lines };
+    };
+    const angles = []; for (let a = 0; a < 180; a += 2) angles.push(a);
+    const offs = []; for (let o = 0; o <= diag / 2; o += 9) { offs.push(o); if (o) offs.push(-o); }
+    let lines = 0;
+    for (const o of offs) {
+      if (opts.deadline && performance.now() > opts.deadline) break;
+      for (const a of angles) {
+        const th = a * Math.PI / 180, d = { x: Math.cos(th), y: Math.sin(th) }, nm = { x: -d.y, y: d.x };
+        const ox = cx + nm.x * o, oy = cy + nm.y * o;
+        // clip line to image
+        let t0 = -diag / 2, t1 = diag / 2;
+        for (const [pc, dc, lim] of [[ox, d.x, w - 2], [oy, d.y, h - 2]]) {
+          if (Math.abs(dc) < 1e-9) { if (pc < 0 || pc > lim) { t0 = 1; t1 = 0; } continue; }
+          let ta = (0 - pc) / dc, tb = (lim - pc) / dc; if (ta > tb) [ta, tb] = [tb, ta];
+          t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+        }
+        if (t1 - t0 < minPx) continue;
+        const len = Math.floor(t1 - t0), prof = new Float32Array(len);
+        for (let k = 0; k < len; k++) prof[k] = sample(img, ox + d.x * (t0 + k), oy + d.y * (t0 + k));
+        lines++;
+        const m = matchLine(prof, f, minPx, opts);
+        if (!m) continue;
+        const start = m.flip ? m.s + m.W : m.s; // pixel position (along line) of u=0
+        const dd = m.flip ? { x: -d.x, y: -d.y } : d;
+        const p = { x: ox + d.x * (t0 + start), y: oy + d.y * (t0 + start) };
+        // skip near-duplicate hits (same place & angle)
+        if (hits.some(hh => Math.hypot(hh.p.x - p.x, hh.p.y - p.y) < 6 && Math.abs(hh.a - a) < 5)) continue;
+        hits.push({ p, d: dd, W: m.W, a, score: m.score });
+        if (hits.length >= maxHits * pool) return pick(hits, lines);
+      }
+    }
+    return pick(hits, lines);
+  }
+
+  // History Cache Merge: link counts across all decoded results -> single ordered deck + confidence factor
+  function merge(results) {
+    const links = new Map(), cardSeen = new Map(), N = results.length;
+    const key = (a, b) => a + '>' + b;
+    for (const r of results) {
+      const seq = ['H', ...r.map(c => c.i), 'T'];
+      new Set(r.map(c => c.i)).forEach(i => cardSeen.set(i, (cardSeen.get(i) || 0) + 1));
+      for (let k = 0; k + 1 < seq.length; k++) links.set(key(seq[k], seq[k + 1]), (links.get(key(seq[k], seq[k + 1])) || 0) + 1);
+    }
+    const order = [], used = new Set(), counts = [];
+    let cur = 'H';
+    for (let guard = 0; guard < 400; guard++) {
+      let best = null, bc = 0;
+      for (const [k, c] of links) {
+        const [a, b] = k.split('>');
+        if (a !== String(cur) || used.has(b)) continue;
+        if (c > bc) { bc = c; best = b; }
+      }
+      if (best === null) break;
+      counts.push(bc);
+      if (best === 'T') break;
+      used.add(best); order.push(+best); cur = best;
+    }
+    // missing-card pass: cards seen in most results but not linked in yet are re-inserted after their most common predecessor
+    for (const [i, c] of cardSeen) {
+      if (used.has(String(i)) || c < N * 0.9) continue; // analysis.MissingCardPopularity = 0.9
+      let bestPrev = null, bc = 0;
+      for (const [k, cc] of links) { const [a, b] = k.split('>'); if (b === String(i) && cc > bc && (a === 'H' || used.has(a))) { bc = cc; bestPrev = a; } }
+      const pos = bestPrev === 'H' ? 0 : order.indexOf(+bestPrev) + 1;
+      if (bestPrev !== null) { order.splice(pos, 0, i); used.add(String(i)); counts.push(bc); }
+    }
+    const conf = counts.length ? counts.reduce((a, b) => a + b, 0) / counts.length / N * 100 : 0;
+    return { order, conf };
+  }
+
+  // Outlier rejection (medoid by shared card-to-card links) + history merge over any set of readings
+  function combine(decoded) {
+    const linkSet = x => new Set(x.cards.slice(1).map((c, k) => x.cards[k].i + '>' + c.i));
+    const kept = agreeing(decoded.map(linkSet)).map(i => decoded[i]);
+    const m = merge(kept.map(x => x.cards));
+    if (kept.length === 1) m.conf = Math.min(m.conf, 60); // one reading alone is never a confident result
+    return { kept, rejected: decoded.length - kept.length, order: m.order, conf: m.conf };
+  }
+
+  // First as before (first hits found from the centre out). Is that weak, a second pass prefers the longest code lines:
+  // lines across the stack can mimic the landmarks and crowd out the real code. The better reading wins, so never worse.
+  function scan(img, f, opts = {}) {
+    // rescue: for photos the normal passes cannot read (hand-drawn, uneven marks): many more candidate lines, ranked by how many
+    // parallel neighbours of the same length they have, one thin landmark allowed. Time-boxed.
+    if (opts.rescue) return scanOnce(img, f, { ...opts, pool: 16, loose: true, deadline: performance.now() + (opts.budget || 1500) });
+    const a = scanOnce(img, f, { ...opts, pool: 1 });
+    if (!a.hits.length || a.order && a.conf >= 95 && a.decoded.length >= 3 && a.order.length >= f.n - 3) return a;
+    const b = scanOnce(img, f, { ...opts, pool: 4, deadline: performance.now() + (opts.budget || 1500) }); // time-boxed
+    // more cards wins; with as many cards, the higher confidence
+    const sc = r => r.order && r.decoded.length >= 2 ? r.order.length * 1000 + r.conf : r.order ? r.conf : -1;
+    if (sc(b) > sc(a)) { b.ms += a.ms; return b; }
+    a.ms += b.ms; return a;
+  }
+  function scanOnce(img, f, opts = {}) {
+    prepareFormat(f);
+    const t0 = performance.now();
+    const { hits, lines } = search(img, f, opts);
+    const minCards = Math.min(f.minCardCount, opts.minCards || 5);
+    const decoded = [], fails = {};
+    for (const hh of hits) {
+      if (opts.deadline && performance.now() > opts.deadline) break;
+      if (opts.pool > 1) { // second pass only: enough readings, or these long lines do not decode: save the time
+        if (decoded.length >= 8) break;
+        const nFail = Object.values(fails).reduce((x, y) => x + y, 0); if (nFail >= (decoded.length ? 12 : 8)) break;
+      }
+      const r = decodeHit(img, f, hh, { minCards: minCards });
+      if (r.fail) { fails[r.fail] = (fails[r.fail] || 0) + 1; continue; }
+      if (r.cards.length < minCards) { fails['too few cards'] = (fails['too few cards'] || 0) + 1; continue; }
+      decoded.push({ ...r, hit: hh });
+    }
+    let res = { format: f, hits, lines, decoded, fails, ms: 0, kept: [] };
+    if (decoded.length) { const c = combine(decoded); res.kept = c.kept; res.decoded = c.kept; res.rejected = c.rejected; res.order = c.order; res.conf = c.conf; }
+    res.ms = performance.now() - t0;
+    return res;
+  }
+
+  // Box around the code lines found in a small pass, with room for the whole deck around them
+  function roi(hits, w, h, wide) {
+    const mid = hits.map(t => ({ x: t.p.x + t.d.x * t.W / 2, y: t.p.y + t.d.y * t.W / 2 }));
+    const med = a => a.slice().sort((u, v) => u - v)[a.length >> 1];
+    const cx = med(mid.map(q => q.x)), cy = med(mid.map(q => q.y)), R = 0.15 * Math.max(w, h);
+    const nearI = mid.map((q, i) => i).filter(i => Math.hypot(mid[i].x - cx, mid[i].y - cy) < R), near = nearI.map(i => mid[i]);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of near) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+    const m = Math.max(x1 - x0, y1 - y0) * 0.5 + 0.06 * Math.max(w, h);
+    x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w, x1 + m); y1 = Math.min(h, y1 + m);
+    // parallel hits along one long code all have their middle in one spot: also cover their whole length and the stack height
+    if (wide) for (const i of nearI) {
+      const t = hits[i], n = { x: -t.d.y, y: t.d.x }, e = 0.05 * t.W, k = 0.3 * t.W;
+      for (const [u, v] of [[-e, -k], [-e, k], [t.W + e, -k], [t.W + e, k]]) {
+        const x = t.p.x + t.d.x * u + n.x * v, y = t.p.y + t.d.y * u + n.y * v;
+        x0 = Math.max(0, Math.min(x0, x)); y0 = Math.max(0, Math.min(y0, y)); x1 = Math.min(w, Math.max(x1, x)); y1 = Math.min(h, Math.max(y1, y));
+      }
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  // Luma crop of a region, box-averaged down so the longer side is at most maxSide
+  function crop(im, r, maxSide) {
+    const s = Math.min(1, maxSide / Math.max(r.w, r.h)), W = Math.max(1, Math.round(r.w * s)), H = Math.max(1, Math.round(r.h * s)), d = new Uint8Array(W * H), inv = 1 / s;
+    for (let oy = 0; oy < H; oy++) {
+      const ya = Math.min(im.h - 1, Math.floor(r.y + oy * inv)), yb = Math.min(im.h, Math.max(ya + 1, Math.floor(r.y + (oy + 1) * inv)));
+      for (let ox = 0; ox < W; ox++) {
+        const xa = Math.min(im.w - 1, Math.floor(r.x + ox * inv)), xb = Math.min(im.w, Math.max(xa + 1, Math.floor(r.x + (ox + 1) * inv)));
+        let sum = 0; for (let y = ya; y < yb; y++) { const row = y * im.w; for (let x = xa; x < xb; x++) sum += im.d[row + x]; }
+        d[oy * W + ox] = sum / ((yb - ya) * (xb - xa));
+      }
+    }
+    return { w: W, h: H, d, s };
+  }
+  return { SIZES, prepareFormat, popcount, scan, combine, deep, decide, full52, hungarian, roi, crop, search, decodeHit, merge, revBits, trace, sample };
+})();
+if (typeof module !== 'undefined') module.exports = Scanner;
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const SHEET_FMT = Scanner.prepareFormat(DECKS[0]); // the one deck format
+const WORK = Scanner.SIZES.work, PHOTO_MAX = 4096; // longer side: reading size, largest photo sent to the reader
+const cv = $('cv'), ctx = cv.getContext('2d', { willReadFrequently: true });
+let img = null, res = null, expected = null;
+// RGBA pixels -> luma (0..255)
+const toLuma = px => { const d = new Uint8Array(px.length >> 2); for (let i = 0, j = 0; j < d.length; i += 4, j++) d[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8; return d; };
+const lumaOf = c => toLuma(c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data);
+// a region (in source px) of a photo, scaled by s, on a new canvas
+function cutOut(src, r, s, ctxOpts) {
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(r.w * s)); c.height = Math.max(1, Math.round(r.h * s));
+  c.getContext('2d', ctxOpts).drawImage(src, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+  return c;
+}
+let boards = [], deal = { pos: 0, timer: 0, seq: [] }, actx = null;
+
+const SUIT = { H: ['♥', 1], D: ['♦', 1], C: ['♣', 0], S: ['♠', 0] };
+const face = code => code[0] === 'X' ? { r: 'JOKER', s: '', red: false, j: true }
+  : { r: code[0] === 'T' ? '10' : code[0], s: (SUIT[code[1]] || ['?'])[0], red: !!(SUIT[code[1]] || [])[1] };
+
+function load(src) {
+  const k = Math.min(1, WORK / Math.max(src.width, src.height));
+  cv.width = Math.round(src.width * k); cv.height = Math.round(src.height * k);
+  ctx.drawImage(src, 0, 0, cv.width, cv.height);
+  const px = ctx.getImageData(0, 0, cv.width, cv.height);
+  img = { w: cv.width, h: cv.height, d: toLuma(px.data), bitmap: px, k, src };
+  $('stage').hidden = false; cv.hidden = false; $('empty').hidden = true; $('legend').hidden = false;
+}
+
+function run() {
+  if (!img) return;
+  $('busy').hidden = false; if (!STANDALONE) $('deckSum').textContent = 'Reading…';
+  setTimeout(() => {
+    const scanImg = mh => { const r = Scanner.scan(img, SHEET_FMT, { maxHits: mh }); return { ...r, score: r.order ? r.decoded.length * r.conf + r.order.length : r.hits.length * 0.01 }; };
+    let best = scanImg(14);
+    // Deck small in the photo: read again from a full-resolution crop around the code
+    if (img.k < 1 && best.hits.length && !(best.order && best.conf >= 95 && realCount(SHEET_FMT, best.order) >= SHEET_FMT.real.length)) {
+      const r = Scanner.roi(best.hits, img.w, img.h), k = img.k, src = img.src, box = { x: r.x / k, y: r.y / k, w: r.w / k, h: r.h / k };
+      const s = Math.min(1, WORK / Math.max(box.w, box.h));
+      if (s > k * 1.3) {
+        load(cutOut(src, box, s)); const b2 = scanImg(30);
+        if (b2.score > best.score) best = b2; else load(src);
+      }
+    }
+    res = best; $('busy').hidden = true; render();
+  }, 30);
+}
+
+function overlay() {
+  if (!img) return;
+  ctx.putImageData(img.bitmap, 0, 0);
+  if (!res || !res.decoded || !res.decoded.length) return;
+  const lw = Math.max(2, cv.width / 600);
+  ctx.lineWidth = lw;
+  for (const x of res.decoded) { // search lines that hit the code
+    const { p, d, W } = x.hit;
+    ctx.strokeStyle = 'rgba(255,59,79,.85)'; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + d.x * W, p.y + d.y * W); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(54,224,122,.95)';
+  for (const x of res.decoded) for (const pth of [x.path.a, x.path.b]) { ctx.beginPath(); pth.forEach((q, i) => i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)); ctx.stroke(); }
+  const a = res.decoded[0].path.a[0], b = res.decoded[0].path.b[0];
+  ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = lw * 2; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+}
+const tile = (fc, cls, n) => { const c = face(fc);
+  return `<li class="${c.red ? 'r ' : ''}${c.j ? 'j ' : ''}${cls}">${n ? `<span class="n">${n}</span>` : ''}<span>${c.r}${c.s ? `<span class="s">${c.s}</span>` : ''}</span></li>`; };
+
+const isJ = (f, i) => f.faces[i % f.n][0] === 'X';
+// The deck has no jokers: a card read as a joker is a misread card. Give each one the missing card with the closest code.
+function fixJ(f, o) {
+  const n = f.n, code = i => f.idxToCode[i % n], pc = Scanner.popcount;
+  const seen = new Set(o.filter(i => !isJ(f, i)).map(i => i % n));
+  const miss = f.real.filter(i => !seen.has(i));
+  const out = [];
+  for (const i of o) {
+    if (!isJ(f, i)) { out.push(i); continue; }
+    if (!miss.length) continue;
+    let bi = 0; miss.forEach((m, k) => { if (pc(code(m) ^ code(i)) < pc(code(miss[bi]) ^ code(i))) bi = k; });
+    out.push(miss.splice(bi, 1)[0]);
+  }
+  return out;
+}
+const realCount = (f, o) => new Set(fixJ(f, o).map(i => i % f.n)).size;
+function render() {
+  if (res && res.order) res.order = fixJ(res.format, res.order);
+  if (STANDALONE) return showDone();
+  overlay();
+  $('out').hidden = false;
+  if (!res || !res.order) {
+    $('st').textContent = res && res.hits.length ? 'Code found, but not readable' : 'No code found';
+    $('meta').innerHTML = '<span class="bad">Try a sharper, closer photo of the whole edge.</span>';
+    $('deck').innerHTML = ''; $('missWrap').hidden = true; $('tools').hidden = true; $('deckSum').innerHTML = '<span class="bad">' + $('st').textContent + '</span>'; $('peekBtn').disabled = !img; prepDeal(); return;
+  }
+  const f = res.format, base = i => i % f.n, order = res.order;
+  const seen = new Set(order.map(base)), missing = f.real.filter(i => !seen.has(i));
+  const conf = res.conf;
+  $('st').textContent = `${order.length} cards`;
+  $('meta').innerHTML = `${conf.toFixed(0)}% confidence${conf < 100 && !img ? ' · <span class="bad">not all cards sure, check by hand</span>' : conf < 70 ? ' · <span class="bad">uncertain</span>' : ''}`;
+  $('deck').innerHTML = order.map((i, k) => tile(f.faces[base(i)], f.rev && i >= f.n ? 'fu' : '', k + 1)).join('');
+  $('missWrap').hidden = !missing.length;
+  $('miss').innerHTML = missing.map(i => tile(f.faces[i], 'miss')).join('');
+  $('tools').hidden = false;
+  $('deckSum').innerHTML = `${order.length} cards · ${conf.toFixed(0)}%${conf < 70 ? ' <span class="bad">uncertain</span>' : ''}`; $('peekBtn').disabled = false;
+  prepDeal();
+  $('plain').innerHTML = order.map(i => { const c = face(f.faces[base(i)]); return `<li${c.red ? ' class="r"' : ''}>${c.j ? 'Joker' : c.r + ' ' + c.s}${f.rev && i >= f.n ? ' <i>face up</i>' : ''}</li>`; }).join('');
+}
+
+// Example photo: generated, shuffled deck edge
+function makeSample(o = {}) {
+  const f = SHEET_FMT;
+  const order = f.faces.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+  for (let k = order.length - 1; k >= 0; k--) if (f.faces[order[k]][0] === 'X') order.splice(k, 1);
+  if (o.count) order.length = o.count;
+  if (f.rev) for (let k = 0; k < 3; k++) { const j = Math.random() * order.length | 0; order[j] += f.n; }
+  const W = 1600, H = 1000, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const bg = g.createRadialGradient(W * .4, H * .3, 50, W / 2, H / 2, W * .8); bg.addColorStop(0, '#5a4a3a'); bg.addColorStop(1, '#2a211a'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const EG = f.edgeMM || 63, mm = o.mm || Math.min(17, 1400 / EG), edgeW = EG * mm, cardH = 0.3 * mm, stackH = cardH * order.length;
+  g.save(); g.translate(W / 2, H / 2); g.rotate((o.angle ?? (Math.random() * 16 - 8)) * Math.PI / 180); g.translate(-edgeW / 2, -stackH / 2);
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(8, 10, edgeW, stackH);
+  const x0 = (EG - f.totalMM) / 2 * mm; let jit = 0;
+  order.forEach((ci, k) => {
+    jit = Math.max(-0.7, Math.min(0.7, jit + (Math.random() - .5) * 0.3));
+    const y = k * cardH, dx = jit * mm, code = f.idxToCode[ci];
+    g.fillStyle = `hsl(40,30%,${92 + Math.random() * 4}%)`; g.fillRect(dx, y, edgeW, cardH);
+    g.fillStyle = 'rgba(20,18,16,.92)';
+    for (const m of f.marks) if (m.t === 'L' || (m.t === 'B' && (code >> m.bit & 1))) g.fillRect(dx + x0 + m.s * mm, y, m.w * mm, cardH + .3);
+    g.fillStyle = 'rgba(120,110,95,.25)'; g.fillRect(dx, y + cardH - 0.8, edgeW, 0.8);
+  });
+  g.restore();
+  const c2 = document.createElement('canvas'); c2.width = W; c2.height = H; const g2 = c2.getContext('2d');
+  g2.filter = `blur(${o.blur || 1.1}px)`; g2.drawImage(c, 0, 0); g2.filter = 'none';
+  const id = g2.getImageData(0, 0, W, H), p = id.data;
+  for (let i = 0; i < p.length; i += 4) { const nz = (Math.random() - .5) * (o.noise || 22); p[i] += nz; p[i + 1] += nz; p[i + 2] += nz; }
+  g2.putImageData(id, 0, 0);
+  expected = { f, order };
+  return c2;
+}
+
+// ---------- Tracing sheet: A4, 1:1, vector PDF ----------
+const circ = (cx, cy, r) => { const k = 0.5523 * r; return [['M', cx + r, cy], ['C', cx + r, cy + k, cx + k, cy + r, cx, cy + r], ['C', cx - k, cy + r, cx - r, cy + k, cx - r, cy], ['C', cx - r, cy - k, cx - k, cy - r, cx, cy - r], ['C', cx + k, cy - r, cx + r, cy - k, cx + r, cy], ['Z']]; };
+const SHAPES = { // suit outlines in a 10 x 10 box
+  H: [['M', 5, 9.4], ['C', 1, 6.4, 0, 4.2, 0.9, 2.6], ['C', 2, 0.6, 4.4, 0.9, 5, 2.9], ['C', 5.6, 0.9, 8, 0.6, 9.1, 2.6], ['C', 10, 4.2, 9, 6.4, 5, 9.4], ['Z']],
+  D: [['M', 5, 0.4], ['L', 8.4, 5], ['L', 5, 9.6], ['L', 1.6, 5], ['Z']],
+  S: [['M', 5, 0.4], ['C', 3, 2.8, 0.5, 4.4, 0.8, 6.4], ['C', 1.1, 8.2, 3.4, 8.5, 4.5, 7.1], ['C', 4.4, 8.2, 4, 9, 3.2, 9.6], ['L', 6.8, 9.6], ['C', 6, 9, 5.6, 8.2, 5.5, 7.1], ['C', 6.6, 8.5, 8.9, 8.2, 9.2, 6.4], ['C', 9.5, 4.4, 7, 2.8, 5, 0.4], ['Z']],
+  C: [...circ(5, 2.7, 2.2), ...circ(2.7, 6, 2.2), ...circ(7.3, 6, 2.2), ['M', 4.6, 5.6], ['L', 4, 9.6], ['L', 6, 9.6], ['L', 5.4, 5.6], ['Z']]
+};
+function sheetOps() {
+  // A4 portrait, 1:1, two 88 mm columns side by side, ~5 mm printer margins
+  const f = SHEET_FMT, EDGE = f.edgeMM || 63, x0 = (EDGE - f.totalMM) / 2, RK = 'A23456789TJQK', SU = 'HCDS', real = f.real.slice().sort((a, b) => SU.indexOf(f.faces[a][1]) - SU.indexOf(f.faces[b][1]) || RK.indexOf(f.faces[a][0]) - RK.indexOf(f.faces[b][0])), per = Math.ceil(real.length / 2), markH = 3.2;
+  const top = 38, pitch = Math.min(9.4, (288 - top) / (per - 1)), cols = [14.5, 14.5 + EDGE + 13.5];
+  const ops = [], T = (x, y, size, s, o = {}) => ops.push({ t: 'text', x, y, size, s, ...o });
+  T(6, 11, 4.6, 'Tracing sheet', { bold: true });
+  T(6, 16.8, 2.8, 'Lay each card FACE DOWN above its line: long edge flush on the line, corners at the two end stops.');
+  T(6, 20.8, 2.8, 'Copy the black marks onto the edge. For the second long edge, turn the card around (still face down) and repeat.');
+  const rx = 6, ry = 25.5;
+  ops.push({ t: 'rect', x: rx, y: ry, w: 100, h: 1, fill: 0 });
+  for (let v = 0; v <= 100; v++) ops.push({ t: 'line', x1: rx + v, y1: ry + 1, x2: rx + v, y2: ry + (v % 10 ? 2 : 3), sw: 0.12 });
+  T(rx + 103, ry + 2.6, 2.6, 'Print at 100 %: this bar must measure exactly 100 mm.');
+  real.forEach((ci, i) => {
+    const fc = f.faces[ci], lx = cols[i < per ? 0 : 1], ly = top + (i % per) * pitch, code = f.idxToCode[ci];
+    const red = fc[1] === 'H' || fc[1] === 'D';
+    ops.push({ t: 'shape', d: SHAPES[fc[1]], x: lx - 4.6, y: ly - 0.1, s: 0.33, red });
+    T(lx - 5.4, ly + 2.7, 3.3, fc[0] === 'T' ? '10' : fc[0], { anchor: 'end', bold: true, red });
+    ops.push({ t: 'line', x1: lx, y1: ly, x2: lx + EDGE, y2: ly, sw: 0.25 });
+    for (const ex of [lx, lx + EDGE]) ops.push({ t: 'line', x1: ex, y1: ly - 2, x2: ex, y2: ly + markH + 0.8, sw: 0.25 });
+    for (const m of f.marks) {
+      if (m.t === 'S') continue;
+      const on = m.t === 'L' || (code >> m.bit & 1);
+      ops.push({ t: 'rect', x: lx + x0 + m.s, y: ly, w: m.w, h: markH, fill: on ? 0 : null, stroke: on ? null : 0.75, sw: 0.1 });
+    }
+  });
+  return [ops];
+}
+const fmt1 = v => (Math.round(v * 10) / 10).toString();
+function sheetPdf() {
+  const k = 72 / 25.4, H = 297, n = v => (v * k).toFixed(2), Y = v => ((H - v) * k).toFixed(2);
+  const esc = t => String(t).replace(/[\\()]/g, c => '\\' + c);
+  const tw = (s, size, bold) => s.length * size * (bold ? 0.6 : 0.52);
+  const col = red => red ? '0.55 0.11 0.2' : '0 0 0';
+  const stream = ops => { let c = '';
+    for (const o of ops) {
+      if (o.t === 'rect') {
+        if (o.fill === 0) c += `0 g ${n(o.x)} ${Y(o.y + o.h)} ${n(o.w)} ${n(o.h)} re f\n`;
+        else c += `${o.stroke} G ${n(o.sw)} w ${n(o.x)} ${Y(o.y + o.h)} ${n(o.w)} ${n(o.h)} re S\n`;
+      } else if (o.t === 'line') c += `0 G ${n(o.sw)} w ${n(o.x1)} ${Y(o.y1)} m ${n(o.x2)} ${Y(o.y2)} l S\n`;
+      else if (o.t === 'shape') {
+        const P = (x, y) => `${n(o.x + x * o.s)} ${Y(o.y + y * o.s)}`;
+        c += `${col(o.red)} rg `;
+        for (const [cmd, ...a] of o.d) c += cmd === 'M' ? `${P(a[0], a[1])} m ` : cmd === 'L' ? `${P(a[0], a[1])} l ` : cmd === 'C' ? `${P(a[0], a[1])} ${P(a[2], a[3])} ${P(a[4], a[5])} c ` : 'h ';
+        c += 'f\n0 g\n';
+      } else {
+        const w = tw(o.s, o.size, o.bold), x = o.anchor === 'end' ? o.x - w : o.anchor === 'middle' ? o.x - w / 2 : o.x;
+        c += `${col(o.red)} rg BT /${o.bold ? 'F2' : 'F1'} ${n(o.size)} Tf ${n(x)} ${Y(o.y)} Td (${esc(o.s)}) Tj ET 0 g\n`;
+      }
+    }
+    return c; };
+  const pages = sheetOps(), np = pages.length;
+  // objects: 1 catalog, 2 pages, 3 font, 4 bold font, then per page: page obj + content obj
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${pages.map((_, i) => `${5 + i * 2} 0 R`).join(' ')}] /Count ${np} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'];
+  pages.forEach((ops, i) => {
+    const c = stream(ops);
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`);
+    objs.push(`<< /Length ${c.length} >>\nstream\n${c}endstream`);
+  });
+  let pdf = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const bytes = new Uint8Array(pdf.length); for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 255;
+  return bytes;
+}
+
+let dl = null;
+(async () => { try { if (window.claude && claude.use) dl = await claude.use('downloads'); } catch (e) {} })();
+const note = t => { $('dlnote').hidden = !t; $('dlnote').textContent = t || ''; };
+$('sheet').addEventListener('click', async () => {
+  note('');
+  if (!dl) { note('Downloads are not available in this view. Open the page on claude.ai.'); return; }
+  try { await dl.save({ filename: 'tracing-sheet.pdf', data: new Blob([sheetPdf()], { type: 'application/pdf' }) }); }
+  catch (e) { note('The download was not saved.'); }
+});
+
+function fail(msg) { if (!STANDALONE) $('deckSum').innerHTML = '<span class="bad">' + msg + '</span>'; $('out').hidden = false; $('st').textContent = msg; $('meta').textContent = ''; }
+async function decodeFile(file) {
+  // several decoders: the frame inside Claude can refuse one way but not another
+  if (window.createImageBitmap) { try { return await createImageBitmap(file); } catch (e) {} }
+  const viaSrc = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
+  try { return await viaSrc(await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); })); } catch (e) {}
+  const url = URL.createObjectURL(file);
+  try { return await viaSrc(url); } finally { URL.revokeObjectURL(url); }
+}
+async function useFile(file) {
+  if (!file) return;
+  if (/\.pbn$/i.test(file.name || '')) return file.text().then(t => loadPbn(t, file.name));
+  if (file.type && !/^image\//.test(file.type)) return fail('This is not an image');
+  try { const im = await decodeFile(file); expected = null; load(im); run(); }
+  catch (e) { fail(/hei[cf]/i.test(file.type + file.name) ? 'HEIC photos cannot be opened here, please use JPEG or PNG' : 'Could not open this image'); }
+}
+const pick = e => { const f = [...(e.target.files || [])][0]; useFile(f); e.target.value = ''; };
+$('file').addEventListener('change', pick);
+// standalone (own web page): live camera works; inside Claude the camera is blocked, so link out instead
+document.querySelectorAll(STANDALONE ? '.art' : '.sa').forEach(e => e.hidden = true);
+document.querySelectorAll(STANDALONE ? '.sa' : '.art').forEach(e => e.hidden = false);
+$('file4').addEventListener('change', pick);
+const stage = $('stage');
+// drops anywhere on the page land here, so the surrounding app does not take the file
+for (const t of [document, stage]) {
+  t.addEventListener('dragover', e => { if (!BR.dealOn()) return; e.preventDefault(); e.stopPropagation(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; stage.classList.add('over'); });
+  t.addEventListener('drop', e => { if (!BR.dealOn()) return; e.preventDefault(); e.stopPropagation(); stage.classList.remove('over'); useFile(e.dataTransfer && e.dataTransfer.files[0]); });
+}
+stage.addEventListener('dragleave', () => stage.classList.remove('over'));
+// paste a photo (Ctrl/Cmd+V)
+document.addEventListener('paste', e => { if (!BR.dealOn()) return; const it = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.kind === 'file'); if (it) { e.preventDefault(); useFile(it.getAsFile()); } });
+// ---------- Live scan: camera stream, guide frame; each tap reads one photo, the taps together decide the deck ----------
+const cam = { stream: null, track: null, on: false, z: 1, hw: false, shot: 0, vert: false, reads: [], dec: null, orig: null };
+const MAX_OPEN = 2; // taking an unfinished result is offered with at most this many unsure places
+const vid = $('vid'), gcv = $('guide'), gctx = gcv.getContext('2d');
+function guideRect() { // in displayed (container) pixels
+  const W = gcv.clientWidth, H = gcv.clientHeight;
+  let gw, gh;
+  if (cam.vert) { gh = H * 0.78; gw = Math.min(W * 0.5, gh * 0.24); } // phone held sideways with rotation locked: edge runs up/down
+  else { gw = W * 0.9; gh = Math.min(H * 0.5, gw * 0.24); }
+  return { x: (W - gw) / 2, y: (H - gh) / 2, w: gw, h: gh, W, H };
+}
+function drawGuide(state) {
+  const r = guideRect(), dpr = devicePixelRatio || 1;
+  gcv.width = r.W * dpr; gcv.height = r.H * dpr; gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  gctx.fillStyle = 'rgba(0,0,0,.38)'; gctx.fillRect(0, 0, r.W, r.H); gctx.clearRect(r.x, r.y, r.w, r.h);
+  gctx.strokeStyle = state === 'ok' ? '#36e07a' : state === 'seen' ? '#ffd34d' : '#fff'; gctx.lineWidth = 3;
+  const k = 22; gctx.beginPath();
+  for (const [x, y, dx, dy] of [[r.x, r.y, 1, 1], [r.x + r.w, r.y, -1, 1], [r.x, r.y + r.h, 1, -1], [r.x + r.w, r.y + r.h, -1, -1]]) { gctx.moveTo(x + dx * k, y); gctx.lineTo(x, y); gctx.lineTo(x, y + dy * k); }
+  gctx.stroke();
+}
+function hint(t, ok) { $('hint').textContent = t; $('hint').classList.toggle('ok', !!ok); }
+async function startCam() {
+  $('stage').hidden = false; $('done').hidden = true; $('nocam').hidden = true;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return camFail();
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
+  } catch (e) { return camFail(e); }
+  cam.track = cam.stream.getVideoTracks()[0];
+  const caps = cam.track.getCapabilities ? cam.track.getCapabilities() : {};
+  // focus and expose on the guide frame (centre), keep adjusting while the phone moves
+  const adv = {};
+  if (caps.focusMode && caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
+  if (caps.exposureMode && caps.exposureMode.includes('continuous')) adv.exposureMode = 'continuous';
+  if (caps.whiteBalanceMode && caps.whiteBalanceMode.includes('continuous')) adv.whiteBalanceMode = 'continuous';
+  if ('pointsOfInterest' in caps || (cam.track.getSettings && 'pointsOfInterest' in cam.track.getSettings())) adv.pointsOfInterest = [{ x: 0.5, y: 0.5 }];
+  for (const [k, v] of Object.entries(adv)) { try { await cam.track.applyConstraints({ advanced: [{ [k]: v }] }); } catch (e) {} }
+  cam.hw = !!caps.zoom; cam.zmax = caps.zoom ? Math.min(caps.zoom.max, 4) : 3; cam.zmin = caps.zoom ? caps.zoom.min : 1;
+  $('torch').hidden = !caps.torch;
+  if (caps.torch) { try { await cam.track.applyConstraints({ advanced: [{ torch: true }] }); $('torch').setAttribute('aria-pressed', true); } catch (e) {} }
+  vid.srcObject = cam.stream; await vid.play().catch(() => {});
+  $('empty').hidden = true; cv.hidden = true; $('legend').hidden = true; $('out').hidden = true; $('cam').hidden = false;
+  Object.assign(cam, { on: true, z: 1, vert: false, reads: [], dec: null }); manualTurn = false; setZoom(1); $('shoot').disabled = false; $('useAny').hidden = true;
+  drawGuide(); hint('Whole deck edge in the frame, with its ends and a little space around it, then tap Scan', false); // one thorough photo per tap instead of a running scan
+}
+function camFail(e) {
+  if (STANDALONE) { $('stage').hidden = true; $('nocam').hidden = false; return; }
+  note(e && e.name === 'NotAllowedError' ? 'Camera not allowed here. Open the reader in your browser, or choose a photo.' : 'No camera available. Choose a photo instead.');
+}
+function stopCam() {
+  cam.on = false; dropOrig(); if (cam.stream) cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; $('cam').hidden = true;
+}
+async function setZoom(z) {
+  cam.z = z; $('zoom').textContent = z + '×';
+  if (cam.hw) { try { await cam.track.applyConstraints({ advanced: [{ zoom: Math.max(cam.zmin, Math.min(cam.zmax, z)) }] }); vid.style.transform = ''; return; } catch (e) { cam.hw = false; } }
+  vid.style.transform = `scale(${z})`;
+}
+$('zoom').addEventListener('click', () => { const zs = [1, 1.5, 2, 3]; setZoom(zs[(zs.indexOf(cam.z) + 1) % zs.length]); });
+$('torch').addEventListener('click', async () => { const on = $('torch').getAttribute('aria-pressed') !== 'true'; try { await cam.track.applyConstraints({ advanced: [{ torch: on }] }); $('torch').setAttribute('aria-pressed', on); } catch (e) {} });
+// frame follows how the phone is held, also when screen rotation is locked
+const portraitScreen = () => innerHeight > innerWidth;
+let manualTurn = false;
+addEventListener('deviceorientation', e => {
+  if (!cam.on || manualTurn || e.gamma == null) return;
+  const sideways = Math.abs(e.gamma) > 55 && Math.abs(e.beta) < 50;
+  const v = sideways && portraitScreen();
+  if (v !== !!cam.vert) { cam.vert = v; drawGuide(); }
+});
+addEventListener('resize', () => { if (cam.on) { if (!manualTurn) cam.vert = false; drawGuide(); } });
+$('turn').addEventListener('click', () => { manualTurn = true; cam.vert = !cam.vert; drawGuide(); });
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && cam.on) stopCam(); else if (!document.hidden && STANDALONE && !cam.on && $('done').hidden && $('nocam').hidden) startCam(); });
+// ---------- Reading in a worker, so the camera keeps running ----------
+async function still() {
+  if (window.ImageCapture && cam.track) {
+    try {
+      if (!cam.ic || cam.ic.track !== cam.track) { // ask once for the largest photo size the camera offers
+        cam.ic = new ImageCapture(cam.track); cam.ps = null;
+        try { const pc = await cam.ic.getPhotoCapabilities(); if (pc.imageWidth && pc.imageWidth.max) cam.ps = { imageWidth: pc.imageWidth.max, imageHeight: pc.imageHeight.max }; } catch (e) {}
+      }
+      let blob; try { blob = await cam.ic.takePhoto(cam.ps || undefined); } catch (e) { cam.ps = null; blob = await cam.ic.takePhoto(); }
+      return await createImageBitmap(blob);
+    } catch (e) {}
+  }
+  const c = document.createElement('canvas'); c.width = vid.videoWidth; c.height = vid.videoHeight; c.getContext('2d').drawImage(vid, 0, 0); return c;
+}
+let worker = null, wBusy = false, wDog = 0;
+function getWorker() {
+  if (worker) return worker;
+  const src = $('decksSrc').textContent + '\n' + $('scannerSrc').textContent + `
+onmessage = e => { // thorough full-deck reading of one photo
+  const { w, h, d, pref, id, budget, crop } = e.data, f = DECKS.find(f => f.id === pref) || DECKS[0];
+  const r = Scanner.deep({ w, h, d: new Uint8Array(d) }, f, { budget: budget || 12000 });
+  postMessage({ id, reads: r.reads.map(x => x.cards), box: r.box, ms: r.ms, crop: !!crop });
+};`;
+  worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  worker.onmessage = e => { wBusy = false; clearTimeout(wDog); onDeep(e.data); };
+  worker.onerror = e => { wBusy = false; clearTimeout(wDog); hint('Reader error: ' + (e.message || 'unknown')); };
+  return worker;
+}
+function dropOrig() { if (cam.orig && cam.orig.src.close) cam.orig.src.close(); cam.orig = null; }
+// send one photo to the reader; a watchdog restarts the worker when it takes too long
+function postJob(msg, ms, onTimeout) {
+  wBusy = true; clearTimeout(wDog);
+  wDog = setTimeout(() => { if (worker) worker.terminate(); worker = null; wBusy = false; onTimeout(); }, ms);
+  getWorker().postMessage(msg, [msg.d]);
+}
+// ---------- Tap to scan: one sharp photo, read thoroughly as a full deck; more taps add more evidence ----------
+async function shoot() {
+  if (!cam.on || wBusy) return;
+  $('shoot').disabled = true; $('useAny').hidden = true; hint('Hold still…', false);
+  try {
+    const src = await still(); if (!cam.on) return;
+    try { navigator.vibrate && navigator.vibrate(20); } catch (e) {}
+    const k = Math.min(1, PHOTO_MAX / Math.max(src.width, src.height)), c = cutOut(src, { x: 0, y: 0, w: src.width, h: src.height }, k, { willReadFrequently: true });
+    const d = lumaOf(c), id = ++cam.shot;
+    dropOrig(); if (k < 1) cam.orig = { id, src, k }; else if (src.close) src.close(); // keep a larger original for the close-up
+    hint('Reading the deck… a few seconds', false);
+    postJob({ w: c.width, h: c.height, d: d.buffer, pref: SHEET_FMT.id, id }, 45000, () => { dropOrig(); hint('Took too long. Tap Scan again'); $('shoot').disabled = false; });
+  } catch (e) { wBusy = false; $('shoot').disabled = false; hint('Camera error. Tap Scan again'); }
+}
+function onDeep(m) {
+  if (!cam.on) return;
+  cam.reads.push(...m.reads.map(cards => ({ cards })));
+  // photo larger than what the reader got: read the deck area once more, cut from the original in full detail
+  const o = cam.orig;
+  if (!m.crop && o && o.id === m.id && m.box) {
+    try {
+      const r = m.box, box = { x: r.x / o.k, y: r.y / o.k, w: r.w / o.k, h: r.h / o.k }, s = Math.min(1, Scanner.SIZES.detail / Math.max(box.w, box.h));
+      if (s > o.k * 1.15) {
+        const c = cutOut(o.src, box, s, { willReadFrequently: true }), d = lumaOf(c); dropOrig(); hint('Reading the deck… close-up', false);
+        return postJob({ crop: true, budget: 8000, w: c.width, h: c.height, d: d.buffer, pref: SHEET_FMT.id, id: m.id }, 30000, showDecision);
+      }
+    } catch (e) {}
+  }
+  dropOrig(); showDecision();
+}
+function showDecision() {
+  if (!cam.on) return;
+  const fm = SHEET_FMT, full = fm.real.length;
+  const dcs = Scanner.decide(cam.reads, fm); cam.dec = dcs; $('shoot').disabled = false;
+  if (!dcs) { hint(cam.reads.length ? 'Not readable yet. Closer, more light, tap Scan' : 'No deck code found. Whole deck edge in view, ends visible, tap Scan'); drawGuide(''); return; }
+  if (dcs.complete) return finish({ order: dcs.order, conf: 100 });
+  // an unfinished result is offered only with at most MAX_OPEN open places; those cards are named on the result
+  const open = full - dcs.nSure, offer = dcs.order.length === full && open <= MAX_OPEN;
+  hint(`${dcs.nSure} / ${full} sure · Tap Scan for another photo` + (offer ? '' : ` (${full - MAX_OPEN} needed)`), false); drawGuide('seen');
+  $('useAny').hidden = !offer; $('useAny').textContent = `Use anyway (${open} unsure)`;
+}
+$('shoot').addEventListener('click', shoot);
+$('useAny').addEventListener('click', () => { const d = cam.dec; if (d && d.order.length - d.nSure <= MAX_OPEN) finish({ order: d.order, conf: Math.min(99, d.nSure / d.order.length * 100), unsure: d.order.map((c, k) => d.sure[k] ? -1 : k).filter(k => k >= 0) }); });
+function finish(b) {
+  stopCam(); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+  expected = null; img = null;
+  res = { format: SHEET_FMT, hits: [], lines: 0, decoded: [], fails: {}, order: b.order, conf: b.conf, unsure: b.unsure || [] };
+  render();
+}
+// ---------- Hand-over between the live scan page and the artifact: the order travels in the link (#deck-…) ----------
+function deckHash(r) { // only letters, digits and hyphens survive in an artifact link
+  return 'deck-' + r.format.id.toString(36) + '-' + Math.round(r.conf).toString(36) + '-' + r.order.map(i => i.toString(36).padStart(2, '0')).join('');
+}
+function readHash(h) {
+  const m = /^#deck-([0-9a-z]+)-([0-9a-z]+)-((?:[0-9a-z]{2})+)$/.exec(typeof h === 'string' ? h : location.hash); if (!m) return false;
+  const f = DECKS.find(x => x.id === parseInt(m[1], 36)); if (!f) return false;
+  Scanner.prepareFormat(f);
+  const order = m[3].match(/../g).map(x => parseInt(x, 36)).filter(i => i < f.idxToCode.length);
+  img = null; expected = null; cv.hidden = true; $('stage').hidden = true; $('legend').hidden = true; $('empty').hidden = true;
+  res = { format: f, hits: [], lines: 0, decoded: [], fails: {}, order, conf: parseInt(m[2], 36) };
+  render(); return true;
+}
+if (!STANDALONE) { readHash(); addEventListener('hashchange', readHash); }
+else { document.body.classList.add('scanner'); startCam(); }
+// scanner: result straight into the clipboard for the artifact
+const unsureNote = () => { const un = (res && res.unsure) || [], f = res && res.format; return un.length ? 'Check by hand: ' + un.map(k => `#${k + 1} ${f.faces[res.order[k] % f.n]}`).join(', ') + '. ' : ''; };
+async function showDone() {
+  $('out').hidden = true; $('stage').hidden = true; $('legend').hidden = true; $('nocam').hidden = true; $('done').hidden = false; $('doneCopy').hidden = true;
+  if (!res || !res.order || !res.order.length) { $('doneN').textContent = 'No code found'; $('doneMsg').textContent = 'Closer, more light, hold still.'; return; }
+  const un = res.unsure || [], f = res.format;
+  $('doneN').textContent = un.length ? `${res.order.length} cards · ${un.length} unsure` : `${res.order.length} cards · All sure`;
+  const warn = unsureNote();
+  const code = deckHash(res);
+  try { await navigator.clipboard.writeText(code); $('doneMsg').textContent = warn + 'Copied to the clipboard. You can close the scanner and paste it in Claude.'; }
+  catch (e) { $('doneMsg').textContent = warn + 'Tap to copy the result for Claude.'; $('doneCopy').hidden = false; }
+}
+$('doneCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(deckHash(res)); $('doneCopy').hidden = true; $('doneMsg').textContent = unsureNote() + 'Copied to the clipboard. You can close the scanner and paste it in Claude.'; }
+  catch (e) { $('doneMsg').textContent = deckHash(res); }
+});
+$('again').addEventListener('click', () => { $('done').hidden = true; startCam(); });
+// artifact: take a pasted live-scan result
+const takeCode = t => { const m = /deck-[0-9a-z]+-[0-9a-z]+-(?:[0-9a-z]{2})+/.exec(t || ''); if (!m) return false; return readHash('#' + m[0]); };
+$('pastebox').addEventListener('input', e => { if (takeCode(e.target.value)) e.target.value = ''; });
+document.addEventListener('paste', e => { if (!BR.dealOn()) return; const t = e.clipboardData && e.clipboardData.getData('text'); if (t && takeCode(t)) e.preventDefault(); });
+// Example boards: four funny deals, built from a rule per card
+function examplePbn() {
+  const R = 'AKQJT98765432', S = 'SHDC', seatsOf = [
+    (r, s) => s,                                     // one suit each
+    (r, s) => Math.floor((r * 4 + s) / 13),          // ranks top down: N all the honours
+    (r, s) => s < 2 ? (s === 0 ? (r < 7 ? 0 : 1) : (r < 6 ? 0 : 1)) : (s === 2 ? (r < 7 ? 2 : 3) : (r < 6 ? 2 : 3)), // two-suiters
+    (r, s) => (s + r) % 4,                           // one of every rank
+  ], meta = [['N', 'None'], ['E', 'NS'], ['S', 'EW'], ['W', 'All']];
+  return seatsOf.map((fn, b) => {
+    const h = [0, 1, 2, 3].map(() => [[], [], [], []]);
+    for (let s = 0; s < 4; s++) for (let r = 0; r < 13; r++) h[fn(r, s)][s].push(R[r]);
+    return `[Board "${b + 1}"]\n[Dealer "${meta[b][0]}"]\n[Vulnerable "${meta[b][1]}"]\n[Deal "N:${h.map(x => x.map(y => y.join('')).join('.')).join(' ')}"]`;
+  }).join('\n\n');
+}
+BR.sampleScan = () => { const R = Math.random; let a = 20261206; Math.random = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; let c; try { c = makeSample({ angle: 4 }); } finally { Math.random = R; } load(c); run(); };
+$('pbnbox').addEventListener('input', e => { if (/\[Deal\s+"/.test(e.target.value)) { loadPbn(e.target.value); e.target.value = ''; } });
+
+// ---- PBN dealing ----
+const SEATS = 'NESW', ROT = { N: 0, E: 90, S: 180, W: 270 }, TONE = { N: 880, E: 660, S: 440, W: 550 };
+function parsePbn(txt) {
+  const out = []; let cur = null;
+  for (const m of txt.matchAll(/\[(\w+)\s+"([^"]*)"\]/g)) {
+    const [, tag, val] = m;
+    if (tag === 'Board') { cur = { board: val }; out.push(cur); }
+    else if (cur) cur[tag] = val;
+  }
+  return out.filter(b => b.Deal).map(b => {
+    const [first, rest] = b.Deal.trim().split(':'), hands = rest.trim().split(/\s+/), map = {};
+    let s = SEATS.indexOf(first.trim().toUpperCase()[0]); if (s < 0) s = 0;
+    hands.forEach((h, k) => { const seat = SEATS[(s + k) % 4]; if (h === '-') return; h.split('.').forEach((rs, si) => { for (const r of rs.toUpperCase()) map[(r === '1' ? 'T' : r) + 'SHDC'[si]] = seat; }); });
+    return { ...b, map };
+  });
+}
+function loadPbn(txt, name, temp) {
+  if (!name) { const m = /^%\s*file:\s*([^\s\[]+)/m.exec(txt); if (m) name = m[1]; }
+  const b = parsePbn(txt);
+  if (!b.length) { $('pbnInfo').textContent = 'No boards with a Deal found' + (name ? ' in ' + name : ''); return; }
+  boards = b;
+  $('board').innerHTML = b.map((x, i) => `<option value="${i}">Board ${x.board}</option>`).join('');
+  $('pbnInfo').textContent = `${name || 'PBN'} · ${b.length} boards`;
+  if (!temp) BR.setPbn(txt);
+  if (!temp) try { localStorage.setItem('deckPbn', txt); localStorage.setItem('deckPbnName', name || 'PBN'); } catch (e) {}
+  prepDeal();
+}
+const dMsg = (t, bad) => { $('dMsg').textContent = t; $('dMsg').classList.toggle('bad', !!bad); };
+const ctl = on => ['dGo', 'dBack', 'dFwd', 'dReset'].forEach(id => $(id).disabled = !on);
+function prepDeal() {
+  stopDeal(); deal.pos = 0; deal.seq = [];
+  const i = +$('board').value || 0, b = boards[i];
+  $('bPrev').disabled = !b || i <= 0; $('bNext').disabled = !b || i >= boards.length - 1;
+  $('bInfo').textContent = b ? `Dealer ${b.Dealer || '?'} · Vul ${b.Vulnerable || 'None'}` : '';
+  show(null); ctl(false); $('dGo').textContent = 'Start';
+  if (!b) { $('board').innerHTML = '<option>No board</option>'; return dMsg('Shuffle or load boards in the Generator.'); }
+  if (!res || !res.order || !res.order.length) return dMsg('Scan or paste the deck first.');
+  const f = res.format;
+  deal.seq = res.order.map(k => { const code = f.faces[k % f.n]; return { code, seat: b.map[code] || null }; });
+  const missing = Object.keys(b.map).filter(c => !deal.seq.some(x => x.code === c)).length;
+  ctl(true); show(null);
+  dMsg(missing ? `${missing} cards of this board are not in the scan` : 'Deal from the top of the deck', missing > 0);
+}
+function show(x) {
+  document.querySelectorAll('.seat').forEach(e => e.classList.toggle('on', !!x && e.dataset.h === x.seat));
+  const a = $('arrow'); a.classList.toggle('on', !!(x && x.seat)); a.style.transform = `rotate(${x && x.seat ? ROT[x.seat] : 0}deg)`; a.classList.remove('flash'); document.querySelectorAll('#vDeal .seat.flash').forEach(e => e.classList.remove('flash')); if (x && x.seat) { void a.getBoundingClientRect(); a.classList.add('flash'); const st = document.querySelector(`#vDeal .seat[data-h=${x.seat}]`); if (st) st.classList.add('flash'); }
+  $('dStep').textContent = deal.seq.length ? `${deal.pos} / ${deal.seq.length}` : '';
+  if (x && !x.seat) dMsg('Put this card aside');
+  else if (x) dMsg(deal.pos >= deal.seq.length ? 'Done, all cards dealt' : '');
+}
+function beep(seat) {
+  if (!actx) return; const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine'; o.frequency.value = seat ? TONE[seat] : 220;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.2);
+}
+const audio = () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} };
+function step() {
+  if (deal.pos >= deal.seq.length) return stopDeal();
+  const x = deal.seq[deal.pos++]; show(x); beep(x.seat);
+  if (deal.pos >= deal.seq.length) stopDeal();
+}
+function stopDeal() { clearInterval(deal.timer); deal.timer = 0; $('dGo').textContent = deal.pos >= deal.seq.length && deal.seq.length ? 'Again' : deal.pos ? 'Continue' : 'Start'; }
+$('dGo').addEventListener('click', () => {
+  if (deal.timer) return stopDeal();
+  audio();
+  if (deal.pos >= deal.seq.length) { deal.pos = 0; dMsg(''); }
+  step(); if (deal.pos < deal.seq.length) { deal.timer = setInterval(step, 1000); $('dGo').textContent = 'Pause'; }
+});
+$('dFwd').addEventListener('click', () => { stopDeal(); audio(); step(); });
+$('dBack').addEventListener('click', () => { stopDeal(); if (deal.pos > 1) { deal.pos -= 2; step(); } else { deal.pos = 0; show(null); dMsg(''); } stopDeal(); });
+$('dReset').addEventListener('click', () => { stopDeal(); deal.pos = 0; show(null); dMsg(''); stopDeal(); });
+$('board').addEventListener('change', prepDeal);
+$('bPrev').addEventListener('click', () => { $('board').value = Math.max(0, +$('board').value - 1); prepDeal(); });
+$('bNext').addEventListener('click', () => { $('board').value = Math.min(boards.length - 1, +$('board').value + 1); prepDeal(); });
+$('pbnFile').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => loadPbn(t, f.name)); e.target.value = ''; });
+if (!STANDALONE) { document.body.classList.add('hidepeek'); let t = null, n; try { t = localStorage.getItem('deckPbn'); n = localStorage.getItem('deckPbnName'); } catch (e) {} if (t) loadPbn(t, n); else prepDeal(); }
+$('peekBtn').addEventListener('click', () => { const h = document.body.classList.toggle('hidepeek'); $('peekBtn').textContent = h ? 'Show deck' : 'Hide deck'; $('peekBtn').setAttribute('aria-expanded', !h); });
+$('list').addEventListener('click', () => { const p = $('plain'); p.hidden = !p.hidden; $('list').textContent = p.hidden ? 'Show list' : 'Hide list'; $('list').setAttribute('aria-expanded', !p.hidden); });
+BR.loadDeal = (t, n) => loadPbn(t, n);
+window.__deck = { cam, makeSample, load, run, get res() { return res; }, get img() { return img; }, get expected() { return expected; }, sheetPdf: () => Array.from(sheetPdf()) };
+}
+</script>
+
+<script>
+{
+const ST=[['C','♣',20],['D','♦',20,1],['H','♥',30,1],['S','♠',30],['N','NT',30]];
+const VC=['None','NS','EW','Both'],DL=['N','E','S','W'];
+const $=id=>document.getElementById('sc'+id);
+const sym=k=>{const t=ST.find(x=>x[0]===k);return t?(t[3]?`<span class="r">${t[1]}</span>`:t[1]):''};
+let S={side:'NS',lv:4,st:'S',db:0,r:0,boards:16,log:[]};
+try{const o=JSON.parse(localStorage.getItem('bridge4')||'{}');Object.assign(S,o);if(!Array.isArray(S.log))S.log=[]}catch(e){}
+const save=()=>{try{localStorage.setItem('bridge4',JSON.stringify(S))}catch(e){}};
+
+const vulOf=n=>{const i=n-1;return VC[(i%4+Math.floor(i/4))%4]};
+const isVul=(n,side)=>{const v=vulOf(n);return v==='Both'||v===side};
+function score(lv,st,db,vul,r){
+  const v=ST.find(x=>x[0]===st)[2],m=[1,2,4][db];
+  if(r>=0){
+    const cp=((st==='N'?40:v)+v*(lv-1))*m;
+    let s=cp+(cp>=100?(vul?500:300):50);
+    if(lv===6)s+=vul?750:500;if(lv===7)s+=vul?1500:1000;
+    return s+[0,50,100][db]+(db?r*(vul?200:100)*db:r*v);
+  }
+  const u=-r;if(!db)return -u*(vul?100:50);
+  return -(vul?200+(u-1)*300:(u===1?100:u===2?300:500+(u-3)*300))*db;
+}
+const sg=n=>(n>0?'+':n<0?'−':'')+Math.abs(n);
+const rTxt=r=>r===0?'=':r>0?'+'+r:'−'+(-r);
+const ctTxt=x=>`${+x.lv}${sym(x.st)}${['','X','XX'][+x.db]||''}`;
+const seg=(el,items,cur,fn)=>{$(el).innerHTML=items.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(cur)?'on':''}">${l}</button>`).join('');
+  $(el).onclick=e=>{const b=e.target.closest('button');if(b){fn(b.dataset.v);render()}}};
+const open=id=>$(id).classList.add('open');
+const close=()=>document.querySelectorAll('.ov.open').forEach(o=>o.classList.remove('open'));
+document.querySelectorAll('#vScore .ov').forEach(o=>o.addEventListener('click',e=>{if(e.target===o||e.target.closest('[data-close]'))close()}));
+addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+
+/* Double dummy: tricks the declarer takes with perfect play, when the board set carries them (PBN DoubleDummyTricks or OptimumResultTable) */
+// a side's double-dummy tricks: the better of its two declarers
+function ddT(n,side,st){const b=BR.boards()[n-1];if(!b||!b.dd)return null;const [a,c]=side==='NS'?['N','S']:['E','W'];return Math.max(b.dd[a][st],b.dd[c][st])}
+const ddDiff=d=>d===0?'±0':(d>0?'+':'−')+Math.abs(d)+(Math.abs(d)===1?' trick':' tricks');
+function ddLine(n,over){const t=over?null:ddT(n,S.side,S.st),el=$('dd');
+  if(t==null){el.textContent=BR.boards()[n-1]&&!over?'No double-dummy data in this board set':'';return}
+  const d=S.lv+6+S.r-t;el.innerHTML=`Double dummy ${t} tricks · This result <b class="${d<0?'neg':d>0?'pos':''}">${ddDiff(d)}</b>`}
+function render(){
+  const n=S.log.length+1,over=n>S.boards;
+  S.r=Math.max(-(S.lv+6),Math.min(7-S.lv,S.r));
+  $('bd').textContent=over?`${S.boards}/${S.boards}`:`${n}/${S.boards}`;
+  $('dl').textContent=over?'–':DL[(n-1)%4];
+  const v=over?'–':vulOf(n);$('vl').textContent=v;$('vp').classList.toggle('hot',v!=='None'&&v!=='–');
+  const net=S.log.reduce((a,x)=>a+x.ns,0),el=$('net');
+  el.textContent=sg(net);el.classList.toggle('neg',net<0);el.classList.toggle('pos',net>0);
+  $('penBtn').disabled=over;
+  $('inT').textContent=`Board ${n}`;
+  seg('side',[['NS','NS'],['EW','EW']],S.side,x=>S.side=x);ddLine(n,over);
+  seg('lv',[1,2,3,4,5,6,7].map(k=>[k,k]),S.lv,x=>S.lv=+x);
+  seg('st',[...ST.map(t=>[t[0],sym(t[0])]),['X',['X','X','XX'][S.db]]],S.st,x=>{if(x==='X')S.db=(S.db+1)%3;else S.st=x});
+  const xb=$('st').lastChild;xb.classList.toggle('on',S.db>0);xb.setAttribute('aria-label','Double');
+  $('rs').textContent=S.r===0?'Made':S.r>0?`${S.r} over`:`${-S.r} down`;
+  if(!over){const s=score(S.lv,S.st,S.db,isVul(n,S.side),S.r);const v2=S.side==='NS'?s:-s;$('go').innerHTML=`<span class="${v2<0?'neg':'pos'}">${sg(v2)}</span> <small>add</small>`;$('go').classList.toggle('plus',v2>=0)}
+  $('undoBtn').disabled=!S.log.length;
+  renderHist();
+  save();
+}
+$('minus').onclick=()=>{S.r--;render()};
+$('plus').onclick=()=>{S.r++;render()};
+$('penBtn').onclick=()=>{render();open('ovIn')};
+$('go').onclick=()=>{
+  const n=S.log.length+1;if(n>S.boards)return;
+  const s=score(S.lv,S.st,S.db,isVul(n,S.side),S.r);
+  const dd=ddT(n,S.side,S.st);S.log.push({dd,side:S.side,lv:S.lv,st:S.st,db:S.db,r:S.r,ns:S.side==='NS'?s:-s});
+  S.r=0;S.db=0;sel=-1;close();render();
+  const e=$('net');e.classList.add('pop');setTimeout(()=>e.classList.remove('pop'),200);
+};
+
+/* Reset: the number of boards comes from the current board set */
+const setN=()=>BR.boards().length||S.boards||16;
+$('newBtn').onclick=()=>{$('nInfo').textContent=`Clears all scores and starts again at board 1 of ${setN()}.`;open('ovN')};
+$('start').onclick=()=>{S.boards=setN();S.log=[];S.r=0;S.db=0;sel=-1;close();render()};
+/* History: waterfall */
+let sel=-1,ro=null;
+let hm=(()=>{try{return localStorage.getItem('scoreHm')||'n'}catch(e){return 'n'}})();
+// par of board n, NS point of view, from the board set's OptimumScore ("NS 420" or "EW 420"); null when missing
+const parOf=n=>{const b=BR.boards()[n-1],m=b&&/^(NS|EW)\s+(-?\d+)/.exec(b.par||'');return m?(m[1]==='NS'?1:-1)*m[2]:null};
+// par contracts of board n from [ParContract "2HE=;2HW="], grouped by contract: '2♥= EW'
+const parTxt=n=>{const b=BR.boards()[n-1],g={};
+  for(const c of String(b&&b.ParContract||'').split(';')){const m=/^(\d)(NT|[SHDC])([NESW])(x{0,2})(=|[+-]\d+)$/.exec(c.trim());if(!m)continue;
+    const k=`${m[1]}${sym(m[2][0])}${m[4].toUpperCase()}${m[5].replace('-','−')}`;g[k]=(g[k]||'')+m[3]}
+  const o=Object.entries(g).map(([k,s])=>`${k} ${s==='NS'||s==='SN'?'NS':s==='EW'||s==='WE'?'EW':s}`);return o.length?o.join(', '):'pass'};
+const hasPar=()=>S.log.length>0&&S.log.every((x,i)=>parOf(i+1)!=null);
+const vsPar=()=>hm==='d'&&hasPar();
+const val=(x,i)=>vsPar()?x.ns-parOf(i+1):x.ns;
+function drawChart(){
+  const s=$('hfig');if(!s||!S.log.length)return;
+  const W=s.clientWidth,H=s.clientHeight,L=46,R=10,T=12,B=24;if(W<80||H<60)return;
+  const cum=[0];S.log.forEach((x,i)=>cum.push(cum[cum.length-1]+val(x,i)));
+  const N=Math.max(S.boards,S.log.length),lo=Math.min(0,...cum),hi=Math.max(0,...cum);
+  const span=hi-lo||100,y0=lo-span*.06,y1=hi+span*.06;
+  const cw=(W-L-R)/N,bw=Math.max(3,Math.min(28,cw*.68));
+  const X=i=>L+cw*i+cw/2,Y=v=>T+(H-T-B)*(1-(v-y0)/(y1-y0));
+  let g=`<line x1="${L}" x2="${W-R}" y1="${Y(0)}" y2="${Y(0)}" stroke="#8f7f68" stroke-dasharray="3 4"/>`;
+  g+=`<text x="${L-8}" y="${Y(0)+4}" fill="#6b5d4c" font-size="12" text-anchor="end">0</text>`;
+  if(hi>0)g+=`<text x="${L-8}" y="${Y(hi)+4}" font-size="12" text-anchor="end" style="fill:var(--blue)">${sg(hi)}</text>`;
+  if(lo<0)g+=`<text x="${L-8}" y="${Y(lo)+4}" font-size="12" text-anchor="end" style="fill:var(--red)">${sg(lo)}</text>`;
+  const step=N>16?8:4;
+  for(let i=step;i<=N;i+=step)g+=`<text x="${X(i-1)}" y="${H-6}" fill="#6b5d4c" font-size="12" text-anchor="middle">${i}</text>`;
+  let cn='';
+  S.log.forEach((x,i)=>{
+    const a=cum[i],b=cum[i+1],top=Y(Math.max(a,b)),h=Math.max(1.5,Math.abs(Y(a)-Y(b)));
+    const c=val(x,i)>=0?'#244a78':'#8c1d32',dim=sel>=0&&sel!==i?' opacity=".3"':'';
+    if(i<S.log.length-1)cn+=`<line x1="${X(i)-bw/2}" x2="${X(i+1)+bw/2}" y1="${Y(b)}" y2="${Y(b)}" stroke="#2a211a" stroke-width="2"${dim}/>`;
+    g+=`<rect x="${X(i)-bw/2}" y="${top}" width="${bw}" height="${h}" rx="2" fill="${c}"${dim}/>`;
+    g+=`<rect class="hit" data-i="${i}" x="${L+cw*i}" y="${T}" width="${cw}" height="${H-T-B}" fill="transparent"/>`;
+  });
+  s.innerHTML=g+cn;
+}
+function renderHist(){
+  const b=$('hBody');
+  if(!S.log.length){$('hMode').innerHTML='';b.innerHTML='<div class="empty">No boards played yet</div>';sel=-1;return}
+  const hp=hasPar(),cur=hp?hm:'n';
+  $('hMode').innerHTML=[['n','Score'],['d','vs Par (DDS)']].map(([k,l])=>`<button type="button" data-v="${k}" class="${cur===k?'on':''}"${k==='d'&&!hp?' disabled title="No par in this board set"':''}>${l}</button>`).join('');
+  const tp=hp?S.log.reduce((a,x,i)=>a+x.ns-parOf(i+1),0):0;
+  const cap=!hp?'<p class="hcap">No par for these boards</p>':'';
+  if(sel>=S.log.length)sel=-1;
+  let det='<p class="hcap det1" aria-live="polite">&nbsp;</p>';
+  if(sel>=0){const x=S.log[sel],n=sel+1,p=parOf(n),cls=v=>v<0?'neg':v>0?'pos':'';
+    const played=`${ctTxt(x)}${rTxt(+x.r)} ${x.side==='NS'?'NS':'EW'}`;
+    det=cur==='d'&&p!=null
+      ?`<p class="hcap det1">Board ${n} · ${parTxt(n)} · <b class="${cls(p)}">${sg(p)}</b></p>`
+      :`<p class="hcap det1">Board ${n} · ${played} · <b class="${cls(+x.ns)}">${sg(+x.ns)}</b></p>`}
+  b.innerHTML=`<div class="fig"><svg id="schfig" role="img" aria-label="${cur==='d'?'Result against par per board as waterfall':'Score per board as waterfall'}"></svg></div>${cap}${det}`;
+  if(ro)ro.disconnect();ro=new ResizeObserver(drawChart);ro.observe($('hfig'));
+}
+document.addEventListener('click',e=>{
+  if(e.target.closest('.ov'))return;
+  const h=e.target.closest('.hit');
+  const ns=h?(+h.dataset.i===sel?-1:+h.dataset.i):(e.target.closest('.det')?sel:-1);
+  if(ns!==sel){sel=ns;renderHist()}
+});
+BR.setScoring=o=>{Object.assign(S,o);sel=-1;render()};
+BR.onShow.scoring=()=>{const k=BR.boards().length;if(k&&!S.log.length)S.boards=k;render()};
+$('hMode').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled&&b.dataset.v!==hm){hm=b.dataset.v;try{localStorage.setItem('scoreHm',hm)}catch(e){};renderHist()}};
+$('undoBtn').onclick=()=>{if(!S.log.length)return;S.log.pop();sel=-1;render()};
+render();
+}
+</script>
+<script>{
+// Example: one fixed, ready-made session for all three parts: 16 balanced boards (Generator, Dealer),
+// a scanned deck (Dealer, always the same photo) and the 16 boards played (Scoring)
+const PBN = "[Board \"1\"]\n[Dealer \"N\"]\n[Vulnerable \"None\"]\n[Deal \"N:K94.AQ53.AQ64.A5 T765.8.T52.T7632 QJ.JT9764.98.J94 A832.K2.KJ73.KQ8\"]\n[DoubleDummyTricks \"b6b87b7b872624526255\"]\n[OptimumScore \"NS 460\"]\n[ParContract \"3NTN+2;3NTS+2\"]\n\n[Board \"2\"]\n[Dealer \"E\"]\n[Vulnerable \"NS\"]\n[Deal \"N:A97542.T87.4.QT4 3.Q532.QT82.K952 KQJT6.AK6.J97.A8 8.J94.AK653.J763\"]\n[DoubleDummyTricks \"8b7568b7563258732587\"]\n[OptimumScore \"NS 650\"]\n[ParContract \"5SN=;5SS=\"]\n\n[Board \"3\"]\n[Dealer \"S\"]\n[Vulnerable \"EW\"]\n[Deal \"N:AQT62.AJ542.J62. 95.3.KQ543.AQ832 K4.KQ87.AT9.T976 J873.T96.87.KJ54\"]\n[DoubleDummyTricks \"8bd758bd752104821048\"]\n[OptimumScore \"NS 1510\"]\n[ParContract \"7HN=;7HS=\"]\n\n[Board \"4\"]\n[Dealer \"W\"]\n[Vulnerable \"All\"]\n[Deal \"N:Q732.QJT32.A96.6 K4.A8.QJ53.AT873 AJ9865.954.42.94 T.K76.KT87.KQJ52\"]\n[DoubleDummyTricks \"6982269822644ab644ab\"]\n[OptimumScore \"NS -500\"]\n[ParContract \"5SNx-2;5SSx-2\"]\n\n[Board \"5\"]\n[Dealer \"N\"]\n[Vulnerable \"NS\"]\n[Deal \"N:942.K82.K875.T86 AT.J4.J942.AKQJ2 J8653.A765.63.75 KQ7.QT93.AQT.943\"]\n[DoubleDummyTricks \"3543235432a89aba89ab\"]\n[OptimumScore \"NS -430\"]\n[ParContract \"3NTE+1;3NTW+1\"]\n\n[Board \"6\"]\n[Dealer \"E\"]\n[Vulnerable \"EW\"]\n[Deal \"N:Q8.Q953.A73.KJ98 J2.AJ874.Q86.T64 AK974.K6.J54.Q32 T653.T2.KT92.A75\"]\n[DoubleDummyTricks \"88778887785466554665\"]\n[OptimumScore \"NS 120\"]\n[ParContract \"1NTN+1;1NTS+1\"]\n\n[Board \"7\"]\n[Dealer \"S\"]\n[Vulnerable \"All\"]\n[Deal \"N:83.AJ73.J5.QT873 KQ9762.4.AQ32.96 J5.KT952.KT6.A52 AT4.Q86.9874.KJ4\"]\n[DoubleDummyTricks \"54949549497949479494\"]\n[OptimumScore \"NS -140\"]\n[ParContract \"3SE=;3SW=\"]\n\n[Board \"8\"]\n[Dealer \"W\"]\n[Vulnerable \"None\"]\n[Deal \"N:9654.A97.Q64.K97 QJ3.J.AK73.AJ543 KT82.Q83.T92.Q86 A7.KT6542.J85.T2\"]\n[DoubleDummyTricks \"653346533478aa977aa9\"]\n[OptimumScore \"NS -420\"]\n[ParContract \"4HE=;4HW=\"]\n\n[Board \"9\"]\n[Dealer \"N\"]\n[Vulnerable \"EW\"]\n[Deal \"N:T973.J64.J87.A63 AJ4.Q3.AQ54.K874 82.K9852.KT92.T9 KQ65.AT7.63.QJ52\"]\n[DoubleDummyTricks \"3364233642aa78b9a78b\"]\n[OptimumScore \"NS -630\"]\n[ParContract \"3NTE+1\"]\n\n[Board \"10\"]\n[Dealer \"E\"]\n[Vulnerable \"All\"]\n[Deal \"N:A963.AJ82.T9.Q85 84.63.KJ654.J964 Q5.9754.AQ73.A32 KJT72.KQT.82.KT7\"]\n[DoubleDummyTricks \"98a8798a884535545355\"]\n[OptimumScore \"NS 620\"]\n[ParContract \"4HN=;4HS=\"]\n\n[Board \"11\"]\n[Dealer \"S\"]\n[Vulnerable \"None\"]\n[Deal \"N:KQ964.AT.AT7.T63 J853.QJ62.KQ4.A7 T7.873.J862.9542 A2.K954.953.KQJ8\"]\n[DoubleDummyTricks \"353533534398a8998a8a\"]\n[OptimumScore \"NS -420\"]\n[ParContract \"4HE=;4HW=\"]\n\n[Board \"12\"]\n[Dealer \"W\"]\n[Vulnerable \"NS\"]\n[Deal \"N:T72.AT3.J84.KJ73 98.K8542.AT2.T95 A543.Q7.KQ73.A62 KQJ6.J96.965.Q84\"]\n[DoubleDummyTricks \"a98aaa88aa3453334533\"]\n[OptimumScore \"NS 630\"]\n[ParContract \"3NTN+1;3NTS+1\"]\n\n[Board \"13\"]\n[Dealer \"N\"]\n[Vulnerable \"All\"]\n[Deal \"N:98.J3.AQT72.5432 QT742.A95..AKT76 K5.QT8742.643.QJ AJ63.K6.KJ985.98\"]\n[DoubleDummyTricks \"1054010540bd89dcd89d\"]\n[OptimumScore \"NS -2210\"]\n[ParContract \"7SE=;7SW=\"]\n\n[Board \"14\"]\n[Dealer \"E\"]\n[Vulnerable \"None\"]\n[Deal \"N:AJ973.K6.72.KJ62 Q8.A9754.T86.943 T62.QJ2.J943.AQ8 K54.T83.AKQ5.T75\"]\n[DoubleDummyTricks \"79669796696476464764\"]\n[OptimumScore \"NS 140\"]\n[ParContract \"2SN+1;2SS+1\"]\n\n[Board \"15\"]\n[Dealer \"S\"]\n[Vulnerable \"NS\"]\n[Deal \"N:43.K2.T5.AQ86543 AKJ2.8743.J84.T7 985.AT965.AQ.KJ9 QT76.QJ.K97632.2\"]\n[DoubleDummyTricks \"94b5b94b5b0808008080\"]\n[OptimumScore \"NS 500\"]\n[ParContract \"5SEx-3;5SWx-3\"]\n\n[Board \"16\"]\n[Dealer \"W\"]\n[Vulnerable \"EW\"]\n[Deal \"N:KQT4.KJ52.KJ2.K4 J9.AT8.AQ7.AQJT5 A862.Q76.984.762 753.943.T653.983\"]\n[DoubleDummyTricks \"68866587455557755577\"]\n[OptimumScore \"NS 110\"]\n[ParContract \"1SN+1;1SS+1;1HN+1\"]", LOG = [{"dd":11,"side":"NS","lv":3,"st":"N","db":0,"r":2,"ns":460},{"dd":11,"side":"NS","lv":5,"st":"S","db":0,"r":1,"ns":680},{"dd":13,"side":"NS","lv":7,"st":"H","db":0,"r":0,"ns":1510},{"dd":9,"side":"NS","lv":5,"st":"S","db":1,"r":-3,"ns":-800},{"dd":10,"side":"EW","lv":3,"st":"N","db":0,"r":1,"ns":-430},{"dd":8,"side":"NS","lv":1,"st":"N","db":0,"r":1,"ns":120},{"dd":9,"side":"EW","lv":3,"st":"S","db":0,"r":1,"ns":-170},{"dd":10,"side":"EW","lv":4,"st":"H","db":0,"r":0,"ns":-420},{"dd":10,"side":"EW","lv":3,"st":"N","db":0,"r":0,"ns":-600},{"dd":10,"side":"NS","lv":4,"st":"H","db":0,"r":0,"ns":620},{"dd":10,"side":"EW","lv":4,"st":"H","db":0,"r":0,"ns":-420},{"dd":10,"side":"NS","lv":3,"st":"N","db":0,"r":2,"ns":660},{"dd":13,"side":"EW","lv":7,"st":"S","db":0,"r":0,"ns":-2210},{"dd":9,"side":"NS","lv":2,"st":"S","db":0,"r":1,"ns":140},{"dd":8,"side":"EW","lv":5,"st":"S","db":1,"r":-4,"ns":800},{"dd":8,"side":"NS","lv":1,"st":"S","db":0,"r":1,"ns":110}];
+const note = t => { const n = document.getElementById('hNote'); n.hidden = !t; n.textContent = t || ''; };
+document.getElementById('sample').addEventListener('click', () => {
+  note('');
+  try {
+    BR.genLoad(PBN, 'example.pbn');
+    if (BR.sampleScan) BR.sampleScan();
+    if (BR.setScoring) BR.setScoring({ boards: 16, log: LOG.map(x => ({ ...x })), r: 0, db: 0 });
+    note('Example loaded: 16 boards, a scanned deck and a played session');
+  } catch (e) { note('The example could not be loaded'); }
+});
+}
+</script>
+<script>{
+const VIEWS = { generator: 'vGen', dealer: 'vDeal', scoring: 'vScore' };
+function route() {
+  const h = location.hash.slice(1), v = VIEWS[h] ? h : /^deck-/.test(h) ? 'dealer' : '';
+  document.querySelectorAll('.view').forEach(e => e.classList.toggle('on', e.id === (v ? VIEWS[v] : 'vHome')));
+  document.title = v ? v[0].toUpperCase() + v.slice(1) + ' · Bridge' : 'Bridge';
+  scrollTo(0, 0);
+  BR.info();
+  if (BR.onShow[v]) BR.onShow[v]();
+}
+addEventListener('hashchange', route); route();
+}
+</script>
+</body>
+</html>
