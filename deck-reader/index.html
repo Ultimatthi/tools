@@ -159,7 +159,7 @@ input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
     <div class="cam" id="cam" hidden>
       <video id="vid" playsinline muted autoplay></video>
       <canvas id="guide"></canvas>
-      <div class="ver sa" id="ver">v26</div>
+      <div class="ver sa" id="ver">v27</div>
       <div class="hint" id="hint">Whole deck edge in the frame, ends visible</div>
       <div class="camctl">
         <button class="cbtn" id="zoom" type="button">1×</button>
@@ -361,7 +361,10 @@ const Scanner = (() => {
   // Split the rows into exactly 52 card bands of near-even thickness (rows outside the deck at both ends are skipped),
   // then give every band its card so that each card is used exactly once and the total fit is best.
   // P: prefix sums of per-row fit (-1..1) for each code, R rows, K codes. Returns null when the rows do not look like a full deck.
-  function full52(Ps, R, K, f) {
+  // lifted: a card may stand off the deck with a dark gap beside it. The even split then has a band without a card, and the
+  // lifted card is left outside; as every card is there exactly once, each card without a proper band is looked for in the
+  // rows that no clearly read card covers, and its band is moved there (returned as a second reading, .lifted).
+  function full52(Ps, R, K, f, lifted = false) {
     if (!Array.isArray(Ps)) Ps = [Ps];
     const real = f.real, N = real.length; if (N < 20 || R < N * 2) return null;
     const band = (s, e, i) => { let b = -1e9; for (const P of Ps) { const v = P[e * K + i] - P[s * K + i]; if (v > b) b = v; } return b; };
@@ -400,18 +403,32 @@ const Scanner = (() => {
     const b = best.bounds, S = [];
     for (let k = 0; k < N; k++) { const len = b[k + 1] - b[k]; S.push(real.map(i => band(b[k], b[k + 1], i) / len)); }
     const col = hungarian(S.map(r => r.map(v => -v)));
-    const cards = [];
-    let sum = 0, forced = 0;
+    const result = (S, col, st, en) => {
+      const cards = [];
+      let sum = 0, forced = 0;
+      for (let k = 0; k < N; k++) {
+        const j = col[k], q = S[k][j]; let alt = -1e9, top = 0;
+        S[k].forEach((v, jj) => { if (jj !== j && v > alt) alt = v; if (v > S[k][top]) top = jj; });
+        if (top !== j) forced++;
+        sum += q; cards.push({ i: real[j], q, margin: q - alt, wt: en[k] - st[k], r: (st[k] + en[k]) / 2 });
+      }
+      // weak bands: how much better each card fits its own band than any other weakly read card would (a swap among them)
+      const weak = []; for (let k = 0; k < N; k++) if (S[k][col[k]] < 0.4) weak.push(col[k]);
+      for (let k = 0; k < N; k++) { let a = -1e9; for (const j of weak) if (j !== col[k] && S[k][j] > a) a = S[k][j]; cards[k].wm = a < -1e8 ? 1 : cards[k].q - a; }
+      return { cards, meanQ: sum / N, forced, fit: best.score, L: best.L };
+    };
+    const st = b.slice(0, N), en = b.slice(1), plain = result(S, col, st, en);
+    if (!lifted) return plain;
+    const l = Math.max(2, Math.round(best.L)), used = new Int32Array(R + 1); // used: prefix count of rows of clearly read cards
+    const recount = () => { const on = new Uint8Array(R); for (let k = 0; k < N; k++) if (S[k][col[k]] >= 0.4) on.fill(1, st[k], en[k]); for (let r = 0; r < R; r++) used[r + 1] = used[r] + on[r]; };
+    recount(); const mv = new Set(); // moved bands
     for (let k = 0; k < N; k++) {
-      const j = col[k], q = S[k][j]; let alt = -1e9, top = 0;
-      S[k].forEach((v, jj) => { if (jj !== j && v > alt) alt = v; if (v > S[k][top]) top = jj; });
-      if (top !== j) forced++;
-      sum += q; cards.push({ i: real[j], q, margin: q - alt, wt: b[k + 1] - b[k], r: (b[k] + b[k + 1]) / 2 });
+      const j = col[k]; if (S[k][j] >= 0.3) continue;
+      let bs = -1, bf = Math.max(0.3, S[k][j] + 0.15); for (let s = 0; s + l <= R; s++) if (used[s + l] - used[s] <= 0.25 * l) { const v = band(s, s + l, real[j]) / l; if (v > bf) { bf = v; bs = s; } }
+      if (bs >= 0) { st[k] = bs; en[k] = bs + l; S[k] = real.map(i => band(bs, bs + l, i) / l); mv.add(k); recount(); }
     }
-    // weak bands: how much better each card fits its own band than any other weakly read card would (a swap among them)
-    const weak = []; for (let k = 0; k < N; k++) if (S[k][col[k]] < 0.4) weak.push(col[k]);
-    for (let k = 0; k < N; k++) { let a = -1e9; for (const j of weak) if (j !== col[k] && S[k][j] > a) a = S[k][j]; cards[k].wm = a < -1e8 ? 1 : cards[k].q - a; }
-    return { cards, meanQ: sum / N, forced, fit: best.score, L: best.L };
+    if (mv.size) { const o = st.map((_, k) => k).sort((x, y) => st[x] + en[x] - st[y] - en[y]), by = v => o.map(k => v[k]); plain.lifted = result(by(S), by([...col]), by(st), by(en)); }
+    return plain;
   }
   // Thorough reading of one photo for a full deck: one wide search, the candidate lines ranked three ways
   // (first found from the centre, longest, most parallel neighbours), each decoded as exactly 52 cards;
@@ -435,7 +452,7 @@ const Scanner = (() => {
         let best = null, near = null;
         for (const noSides of [true, false]) {
           if (best) break;
-          const d = decodeHit(rd, f, up(h), { minCards: 5, full52: true, shift: opts.shift ?? 1, shiftPen: opts.shiftPen, noSides });
+          const d = decodeHit(rd, f, up(h), { minCards: 5, full52: true, only52: true, shift: opts.shift ?? 1, shiftPen: opts.shiftPen, noSides });
           const r = d.deck52; if (!r) continue;
           if (usable(r)) best = { r, d, noSides }; else if (!near || r.meanQ > near.r.meanQ) near = { r, d, noSides };
         }
@@ -454,29 +471,42 @@ const Scanner = (() => {
       if (zHi.s > base.s * 1.15 && performance.now() - t0 < budget * 0.7) analyze(z, 10, zHi.s > z.s * 1.1 ? zHi : null);
     }
     let best = reads;
-    if (opts.bend !== false && !(decide(reads, f) || {}).complete) best = rebend(lines, reads, f, opts, usable, slim);
+    if (opts.bend !== false && !(decide(reads, f) || {}).complete) best = reread(lines, reads, f, opts, usable, slim);
     return { reads: best, box: boxes[0] || null, ms: performance.now() - t0 };
   }
-  // Still open cards: read the same lines again along bent cards. A reading is replaced only by a clearly better one of the
-  // same line; lines that were unreadable when straight may become readable. The result counts only when it makes more cards
-  // sure than the straight readings did; when time was short, the bent readings alone may be the clearer set.
-  function rebend(lines, reads, f, opts, usable, slim) {
-    const t1 = performance.now(), budget = opts.bendBudget || 8000;
-    let bend = null, flat = 0;
-    const all = reads.slice(), bent = [], nSure = rs => (decide(rs, f) || { nSure: 0 }).nSure;
+  // Still open cards: read the same lines again along bent cards and with lifted cards. A reading is replaced only by a clearly
+  // better one of the same line; lines that were unreadable before may become readable. The result counts only when it makes
+  // more cards sure than the plain readings did; when time was short, the new readings alone may be the clearer set.
+  function reread(lines, reads, f, opts, usable, slim) {
+    const t1 = performance.now(), budget = opts.bendBudget || 8000, nSure = rs => (decide(rs, f) || { nSure: 0 }).nSure;
+    // collections: every line with the deck outline it was found with (even split; lifted cards moved), and with the outline that
+    // read better (lifted cards moved). Which one makes most cards sure decides.
+    // Outline = with or without the white card edge required beside the landmarks: a dark or grassy table can pass for more deck.
+    const sets = [0, 1, 2].map(() => ({ all: reads.slice(), only: [] })), bend = [null, null], flat = [0, 0], gain = [], better = (r, l) => usable(r) && r.meanQ >= l.meanQ + 0.01;
     for (const l of lines.sort((a, b) => b.meanQ - a.meanQ)) {
       if (performance.now() - t1 > budget || l.meanQ < 0.35) break;
-      const o = { minCards: 5, full52: true, only52: true, shift: opts.shift ?? 1, shiftPen: opts.shiftPen, noSides: l.noSides };
-      const b = decodeHit(l.rd, f, l.hit, { ...o, fitBend: bend || true }).bend;
-      if (!b) { if (!bend && ++flat >= 3) break; continue; } // three lines without any bend: the deck is flat
-      const d = decodeHit(l.rd, f, l.hit, { ...o, bend: b }), r = d.deck52;
-      if (!r || !usable(r) || r.meanQ < l.meanQ + 0.01) continue;
-      bend = b;
-      const x = slim(r, d); bent.push(x);
-      if (l.at >= 0) all[l.at] = x; else all.push(x);
+      const read = noSides => {
+        const n = +noSides, o = { minCards: 5, full52: true, only52: true, lifted: true, shift: opts.shift ?? 1, shiftPen: opts.shiftPen, noSides };
+        let b = null;
+        if (bend[n] || flat[n] < 3) { b = decodeHit(l.rd, f, l.hit, { ...o, fitBend: bend[n] || true }).bend; if (!b) flat[n]++; } // three straight lines: the deck is flat
+        const d = decodeHit(l.rd, f, l.hit, { ...o, bend: b }); const r = d.deck52; if (b && r && better(r, l)) bend[n] = b; // only a bend that helped is a start for the next lines
+        return r ? [slim(r, d), slim(r.lifted || r, d)] : null; // [even split, lifted cards moved]
+      };
+      const H = [false, true].map(noSides => decodeHit(l.rd, f, l.hit, { full52: true, noSides, outline: true }).H || 0);
+      const g = gain.reduce((t, v) => t + v, 0) / (gain.length || 1), known = gain.length >= 3;
+      // where the outlines differ: both on the first lines, afterwards the other one only while it pays, or it alone when it clearly wins
+      const other = Math.abs(H[0] - H[1]) >= 0.03 * H[1] && !(known && g < 0), own = !(other && known && g > 0.05);
+      const a = own ? read(l.noSides) : null, b = other ? read(!l.noSides) : null;
+      if (a && b) gain.push(b[1].meanQ - a[1].meanQ);
+      const c = b && (!a || b[1].meanQ > a[1].meanQ) ? b : a;
+      [a && a[0], a && a[1], c && c[1]].forEach((x, n) => {
+        if (!x || !better(x, l)) return;
+        const s = sets[n]; s.only.push(x);
+        if (l.at >= 0) s.all[l.at] = x; else s.all.push(x);
+      });
     }
     let best = reads, bs = nSure(reads);
-    for (const c of bent.length >= 5 ? [all, bent] : bent.length ? [all] : []) { const n = nSure(c); if (n > bs) { bs = n; best = c; } }
+    for (const s of sets) for (const c of s.only.length >= 5 ? [s.all, s.only] : s.only.length ? [s.all] : []) { const n = nSure(c); if (n > bs) { bs = n; best = c; } }
     return best;
   }
   // Decision over readings of the full deck (from one or several photos). Each reading keeps only its clearly read cards
@@ -556,6 +586,7 @@ const Scanner = (() => {
       } }
     const lenA = ta.offs.length, lenB = tb.offs.length, H = (lenA + lenB) / 2;
     if (Math.min(lenA, lenB) < Math.min(f.minCardCount * 2, opts.minPx || 24)) return { fail: 'deck too small', H };
+    if (opts.outline) return { H };
     // contour points of each traced landmark; mark lines are resampled between the deck extents of both landmarks
     const pA = at(A.uc), pB = at(B.uc);
     const contour = (tr, p0) => smooth(tr.offs, 4).map((o, k) => ({ x: p0.x + nrm.x * (tr.t0 + k) + d.x * o, y: p0.y + nrm.y * (tr.t0 + k) + d.y * o }));
@@ -571,11 +602,11 @@ const Scanner = (() => {
     // one card row: the line between both landmarks at height sN (0..1). Cards at the ends of the deck may be bent (a finger
     // pressing on the middle, a warped deck): bd = [top, bottom], each { S: sag in the middle, E: offset at landmark A (both
     // in card thicknesses, along nrm), D: how deep into the deck the bend fades out (share of the height) }
-    const cardPx = H / (f.real.length || f.n);
+    const cardPx = H / (f.real.length || f.n), PAD = 0.12 / 1.24; // the traces reach this far beyond the deck
     const rowLine = (sN, bd) => {
       const a = lerpC(cA, sN), b = lerpC(cB, sN), ux = b.x - a.x, uy = b.y - a.y, ul = Math.hypot(ux, uy) || 1;
       if (!bd) return { a, b, ux, uy, ul, pt: fr => ({ x: a.x + ux * fr, y: a.y + uy * fr }) };
-      const kT = Math.max(0, 1 - sN / bd[0].D) * cardPx, kB = Math.max(0, 1 - (1 - sN) / bd[1].D) * cardPx;
+      const fade = (x, D) => Math.max(0, 1 - Math.max(0, x - PAD) / D) * cardPx, kT = fade(sN, bd[0].D), kB = fade(1 - sN, bd[1].D);
       const S = 4 * (kT * bd[0].S + kB * bd[1].S), E = kT * bd[0].E + kB * bd[1].E;
       return { a, b, ux, uy, ul, pt: fr => { const g = (S * fr + E) * (1 - fr); return { x: a.x + ux * fr + nrm.x * g, y: a.y + uy * fr + nrm.y * g }; } };
     };
@@ -669,7 +700,7 @@ const Scanner = (() => {
     };
     const P = prefix(rows, 0);
     const Ps = SHN ? rowsS.map((rs, j) => j === SHN ? P : prefix(rs, (opts.shiftPen ?? 0.02) * Math.abs(j - SHN))) : [P];
-    const deck52 = opts.full52 && !f.rev ? full52(Ps, R, K, f) : null;
+    const deck52 = opts.full52 && !f.rev ? full52(Ps, R, K, f, opts.lifted) : null;
     if (opts.only52) return { deck52, sharp };
     const dp = L => {
       const Lmin = Math.max(1, Math.floor(L * 0.6)), Lmax = Math.ceil(L * 1.5), lam = 0.35, segPen = 0.8;
